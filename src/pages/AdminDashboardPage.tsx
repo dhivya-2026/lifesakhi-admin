@@ -182,7 +182,9 @@ export function AdminDashboardPage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-display text-lg font-semibold">LifeSakhi Command Centre</span>
+                <a href={ADMIN_APP_CONFIG.websiteUrl} className="font-display text-lg font-semibold hover:underline">
+                  LifeSakhi <span className="text-stone-400 font-normal">|</span> Admin
+                </a>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#D4A853]/20 text-[#D4A853]">
                   {role}
                 </span>
