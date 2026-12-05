@@ -1,53 +1,135 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   ShieldCheck,
   CalendarCheck,
   Users,
+  UserCog,
   Building2,
   AlertTriangle,
   Layers,
   FileSearch,
+  BarChart3,
+  TrendingUp,
+  IndianRupee,
+  RefreshCw,
+  Search,
+  Download,
   LogOut,
   ExternalLink,
+  CheckCircle2,
+  XCircle,
+  Ban,
+  Sparkles,
 } from "lucide-react";
 import { supabase, ADMIN_APP_CONFIG } from "../lib/supabase";
 import { isAuthorizedAdminRole } from "./LoginPage";
 
+type AdminTab =
+  | "analytics"
+  | "users"
+  | "bookings"
+  | "saha"
+  | "partners"
+  | "incidents"
+  | "catalogue"
+  | "audit";
+
 export function AdminDashboardPage() {
   const navigate = useNavigate();
   const [role, setRole] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+
+  // Core datasets
+  const [profiles, setProfiles] = useState<any[]>([]);
+  const [userRoles, setUserRoles] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<any[]>([]);
   const [bookings, setBookings] = useState<any[]>([]);
   const [sahas, setSahas] = useState<any[]>([]);
   const [orgs, setOrgs] = useState<any[]>([]);
   const [bulkRequests, setBulkRequests] = useState<any[]>([]);
+  const [payments, setPayments] = useState<any[]>([]);
   const [incidents, setIncidents] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+
+  // UI state
   const [selectedSahaByBooking, setSelectedSahaByBooking] = useState<Record<string, string>>({});
-  const [tab, setTab] = useState<"bookings" | "saha" | "partners" | "incidents" | "catalogue" | "audit">("bookings");
+  const [tab, setTab] = useState<AdminTab>("analytics");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Filters
+  const [userSearch, setUserSearch] = useState("");
+  const [userRoleFilter, setUserRoleFilter] = useState("all");
+  const [userStatusFilter, setUserStatusFilter] = useState("all");
+
+  const [sahaSearch, setSahaSearch] = useState("");
+  const [sahaStatusFilter, setSahaStatusFilter] = useState("all");
+
+  const [partnerSearch, setPartnerSearch] = useState("");
+  const [partnerStatusFilter, setPartnerStatusFilter] = useState("all");
+
+  async function logAdminAction(action: string, targetId: string, description: string) {
+    if (!supabase) return;
+    try {
+      await supabase.from("audit_logs").insert({
+        log_id: `LOG-${Date.now().toString(36).toUpperCase()}`,
+        action,
+        actor_role: role || "admin",
+        target_id: targetId,
+        description,
+      });
+    } catch {
+      // non-blocking
+    }
+  }
 
   async function loadAll() {
     if (!supabase) return;
+    setRefreshing(true);
     const client = supabase;
-    const [{ data: b }, { data: s }, { data: o }, { data: br }, { data: inc }, { data: svc }, { data: a }] = await Promise.all([
-      client.from("bookings").select("*").order("created_at", { ascending: false }).limit(50),
-      client.from("saha_profiles").select("*").order("created_at", { ascending: false }).limit(50),
-      client.from("organisations").select("*").order("created_at", { ascending: false }).limit(50),
-      client.from("institutional_requests").select("*").order("created_at", { ascending: false }).limit(50),
-      client.from("incidents").select("*").order("created_at", { ascending: false }).limit(50),
-      client.from("services").select("*").order("title"),
-      client.from("audit_logs").select("*").order("timestamp", { ascending: false }).limit(50),
-    ]);
-    setBookings(b || []);
-    setSahas(s || []);
-    setOrgs(o || []);
-    setBulkRequests(br || []);
-    setIncidents(inc || []);
-    setServices(svc || []);
-    setAuditLogs(a || []);
+    try {
+      const [
+        { data: p },
+        { data: ur },
+        { data: c },
+        { data: b },
+        { data: s },
+        { data: o },
+        { data: br },
+        { data: pay },
+        { data: inc },
+        { data: svc },
+        { data: a },
+      ] = await Promise.all([
+        client.from("profiles").select("*").order("created_at", { ascending: false }).limit(200),
+        client.from("user_roles").select("*").limit(300),
+        client.from("customers").select("*").order("created_at", { ascending: false }).limit(200),
+        client.from("bookings").select("*").order("created_at", { ascending: false }).limit(200),
+        client.from("saha_profiles").select("*").order("created_at", { ascending: false }).limit(200),
+        client.from("organisations").select("*").order("created_at", { ascending: false }).limit(200),
+        client.from("institutional_requests").select("*").order("created_at", { ascending: false }).limit(100),
+        client.from("payments").select("*").order("created_at", { ascending: false }).limit(200),
+        client.from("incidents").select("*").order("created_at", { ascending: false }).limit(100),
+        client.from("services").select("*").order("title"),
+        client.from("audit_logs").select("*").order("timestamp", { ascending: false }).limit(100),
+      ]);
+      setProfiles(p || []);
+      setUserRoles(ur || []);
+      setCustomers(c || []);
+      setBookings(b || []);
+      setSahas(s || []);
+      setOrgs(o || []);
+      setBulkRequests(br || []);
+      setPayments(pay || []);
+      setIncidents(inc || []);
+      setServices(svc || []);
+      setAuditLogs(a || []);
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   useEffect(() => {
@@ -65,10 +147,174 @@ export function AdminDashboardPage() {
         return;
       }
       setRole(appRole);
+      setAdminEmail(user.email || "");
       await loadAll();
       setLoading(false);
     })();
   }, [navigate]);
+
+  // Enrich profiles with assigned roles
+  const rolesByProfileId = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const r of userRoles) {
+      if (!map[r.profile_id]) map[r.profile_id] = [];
+      map[r.profile_id].push(r.role_name);
+    }
+    return map;
+  }, [userRoles]);
+
+  const enrichedUsers = useMemo(() => {
+    return profiles.map((p) => ({
+      ...p,
+      roles: rolesByProfileId[p.id] || ["customer"],
+    }));
+  }, [profiles, rolesByProfileId]);
+
+  // Analytics computations
+  const analytics = useMemo(() => {
+    const totalUsers = enrichedUsers.length;
+    const activeUsers = enrichedUsers.filter((u) => u.account_status === "active").length;
+    const suspendedUsers = enrichedUsers.filter((u) => u.account_status === "suspended" || u.account_status === "deactivated").length;
+
+    const roleCounts: Record<string, number> = {
+      customer: 0,
+      saha_attendant: 0,
+      partner: 0,
+      admin: 0,
+    };
+    for (const u of enrichedUsers) {
+      if (u.roles.some((r: string) => r === "customer")) roleCounts.customer++;
+      if (u.roles.some((r: string) => r === "saha_attendant")) roleCounts.saha_attendant++;
+      if (u.roles.some((r: string) => r.startsWith("partner"))) roleCounts.partner++;
+      if (u.roles.some((r: string) => r.includes("admin") || r === "support_agent")) roleCounts.admin++;
+    }
+
+    const bookingsByCity: Record<string, number> = {};
+    const bookingsByStatus: Record<string, number> = {};
+    const bookingsByService: Record<string, number> = {};
+    let totalBookingValue = 0;
+
+    for (const b of bookings) {
+      const city = b.city || "Unspecified";
+      bookingsByCity[city] = (bookingsByCity[city] || 0) + 1;
+      const st = b.booking_status || "pending";
+      bookingsByStatus[st] = (bookingsByStatus[st] || 0) + 1;
+      const svc = b.service_category || "General Care";
+      bookingsByService[svc] = (bookingsByService[svc] || 0) + 1;
+      totalBookingValue += Number(b.total_amount_inr || b.estimated_total || 0);
+    }
+
+    const paidRevenue = payments
+      .filter((p) => p.status === "paid" || p.status === "captured" || p.status === "completed")
+      .reduce((acc, p) => acc + Number(p.amount_inr || 0), 0);
+
+    const verifiedSahas = sahas.filter((s) => s.verification_status === "verified").length;
+    const pendingSahas = sahas.filter((s) => s.verification_status === "pending" || !s.verification_status).length;
+    const verifiedOrgs = orgs.filter((o) => o.verification_status === "verified").length;
+    const pendingOrgs = orgs.filter((o) => o.verification_status === "pending" || !o.verification_status).length;
+    const unassignedBookings = bookings.filter(
+      (b) => !b.assigned_attendant_id && b.booking_status !== "cancelled" && b.booking_status !== "rejected" && b.booking_status !== "completed"
+    ).length;
+
+    const topCity = Object.entries(bookingsByCity).sort((a, b) => b[1] - a[1])[0];
+    const topService = Object.entries(bookingsByService).sort((a, b) => b[1] - a[1])[0];
+
+    return {
+      totalUsers,
+      activeUsers,
+      suspendedUsers,
+      roleCounts,
+      bookingsByCity: Object.entries(bookingsByCity).sort((a, b) => b[1] - a[1]),
+      bookingsByStatus: Object.entries(bookingsByStatus).sort((a, b) => b[1] - a[1]),
+      bookingsByService: Object.entries(bookingsByService).sort((a, b) => b[1] - a[1]),
+      totalBookingValue,
+      paidRevenue,
+      verifiedSahas,
+      pendingSahas,
+      sahaVerificationRate: sahas.length ? Math.round((verifiedSahas / sahas.length) * 100) : 0,
+      verifiedOrgs,
+      pendingOrgs,
+      orgVerificationRate: orgs.length ? Math.round((verifiedOrgs / orgs.length) * 100) : 0,
+      unassignedBookings,
+      topCity,
+      topService,
+    };
+  }, [enrichedUsers, bookings, payments, sahas, orgs]);
+
+  // Filtered lists
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return enrichedUsers.filter((u) => {
+      const matchQ =
+        !q ||
+        (u.full_name || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        (u.phone || "").toLowerCase().includes(q) ||
+        (u.city || "").toLowerCase().includes(q);
+      const matchRole = userRoleFilter === "all" || u.roles.includes(userRoleFilter);
+      const matchStatus = userStatusFilter === "all" || u.account_status === userStatusFilter;
+      return matchQ && matchRole && matchStatus;
+    });
+  }, [enrichedUsers, userSearch, userRoleFilter, userStatusFilter]);
+
+  const filteredSahas = useMemo(() => {
+    const q = sahaSearch.trim().toLowerCase();
+    return sahas.filter((s) => {
+      const matchQ =
+        !q ||
+        (s.full_name || "").toLowerCase().includes(q) ||
+        (s.attendant_id || "").toLowerCase().includes(q) ||
+        (s.city || "").toLowerCase().includes(q) ||
+        (s.qualifications || "").toLowerCase().includes(q);
+      const matchStatus = sahaStatusFilter === "all" || (s.verification_status || "pending") === sahaStatusFilter;
+      return matchQ && matchStatus;
+    });
+  }, [sahas, sahaSearch, sahaStatusFilter]);
+
+  const filteredOrgs = useMemo(() => {
+    const q = partnerSearch.trim().toLowerCase();
+    return orgs.filter((o) => {
+      const matchQ =
+        !q ||
+        (o.name || "").toLowerCase().includes(q) ||
+        (o.org_code || "").toLowerCase().includes(q) ||
+        (o.category || "").toLowerCase().includes(q) ||
+        (o.city || "").toLowerCase().includes(q);
+      const matchStatus = partnerStatusFilter === "all" || (o.verification_status || "pending") === partnerStatusFilter;
+      return matchQ && matchStatus;
+    });
+  }, [orgs, partnerSearch, partnerStatusFilter]);
+
+  // Admin mutation handlers
+  async function handleUserStatus(profileId: string, email: string, status: "active" | "suspended" | "deactivated") {
+    if (!supabase) return;
+    setNotice(null);
+    const { error } = await supabase
+      .from("profiles")
+      .update({ account_status: status, updated_at: new Date().toISOString() })
+      .eq("id", profileId);
+    if (error) setNotice(`Error updating user: ${error.message}`);
+    else {
+      await logAdminAction("user_status_changed", profileId, `Set ${email} account_status to ${status}`);
+      setNotice(`User ${email} marked as ${status}.`);
+      await loadAll();
+    }
+  }
+
+  async function handleAssignUserRole(profileId: string, email: string, newRole: string) {
+    if (!supabase || !newRole) return;
+    setNotice(null);
+    const { error } = await supabase.from("user_roles").upsert(
+      { profile_id: profileId, role_name: newRole },
+      { onConflict: "profile_id,role_name" }
+    );
+    if (error) setNotice(`Error assigning role: ${error.message}`);
+    else {
+      await logAdminAction("user_role_assigned", profileId, `Granted role ${newRole} to ${email}`);
+      setNotice(`Role "${newRole}" granted to ${email}.`);
+      await loadAll();
+    }
+  }
 
   async function handleBookingStatus(bookingId: string, nextStatus: string) {
     if (!supabase) return;
@@ -79,6 +325,7 @@ export function AdminDashboardPage() {
       .eq("booking_id", bookingId);
     if (error) setNotice(`Error: ${error.message}`);
     else {
+      await logAdminAction("booking_status_updated", bookingId, `Updated booking ${bookingId} to ${nextStatus}`);
       setNotice(`Booking ${bookingId} updated to ${nextStatus}.`);
       await loadAll();
     }
@@ -97,12 +344,13 @@ export function AdminDashboardPage() {
     });
     if (error) setNotice(`Allocation Blocked: ${error.message}`);
     else {
+      await logAdminAction("saha_assigned", bookingId, `Assigned Saha ${attendantId} to ${bookingId}`);
       setNotice(`Assigned ${attendantId} to ${bookingId} (${data?.assignment_id || "ok"}).`);
       await loadAll();
     }
   }
 
-  async function handleSahaVerify(attendantId: string, status: "verified" | "rejected") {
+  async function handleSahaVerify(attendantId: string, status: "verified" | "rejected" | "suspended") {
     if (!supabase) return;
     const { error } = await supabase
       .from("saha_profiles")
@@ -110,12 +358,13 @@ export function AdminDashboardPage() {
       .eq("attendant_id", attendantId);
     if (error) setNotice(`Error: ${error.message}`);
     else {
+      await logAdminAction("saha_verification_updated", attendantId, `Set Saha ${attendantId} to ${status}`);
       setNotice(`Saha ${attendantId} marked as ${status}.`);
       await loadAll();
     }
   }
 
-  async function handlePartnerVerify(orgId: string, status: "verified" | "rejected") {
+  async function handlePartnerVerify(orgId: string, orgName: string, status: "verified" | "rejected" | "suspended") {
     if (!supabase) return;
     const { error } = await supabase
       .from("organisations")
@@ -123,7 +372,22 @@ export function AdminDashboardPage() {
       .eq("id", orgId);
     if (error) setNotice(`Error: ${error.message}`);
     else {
-      setNotice(`Organisation marked as ${status}.`);
+      await logAdminAction("partner_verification_updated", orgId, `Set partner ${orgName} to ${status}`);
+      setNotice(`Partner "${orgName}" marked as ${status}.`);
+      await loadAll();
+    }
+  }
+
+  async function handleBulkRequestStatus(reqId: string, code: string, status: string) {
+    if (!supabase) return;
+    const { error } = await supabase
+      .from("institutional_requests")
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq("id", reqId);
+    if (error) setNotice(`Error: ${error.message}`);
+    else {
+      await logAdminAction("institutional_request_updated", code, `Set institutional request ${code} to ${status}`);
+      setNotice(`Request ${code} updated to ${status}.`);
       await loadAll();
     }
   }
@@ -135,6 +399,7 @@ export function AdminDashboardPage() {
       .update({ status: "resolved", resolved_at: new Date().toISOString() })
       .eq("id", id);
     if (!error) {
+      await logAdminAction("incident_resolved", id, `Resolved incident ${id}`);
       setNotice("Incident marked resolved.");
       await loadAll();
     }
@@ -147,9 +412,37 @@ export function AdminDashboardPage() {
       .update({ operational_status: operationalStatus })
       .eq("service_id", serviceId);
     if (!error) {
+      await logAdminAction("service_status_updated", serviceId, `Set service ${serviceId} to ${operationalStatus}`);
       setNotice(`Service ${serviceId} status updated to ${operationalStatus}.`);
       await loadAll();
     }
+  }
+
+  function handleExportAnalyticsCsv() {
+    const rows = [
+      ["Metric", "Value"],
+      ["Total Users (Profiles)", String(analytics.totalUsers)],
+      ["Active Users", String(analytics.activeUsers)],
+      ["Suspended/Deactivated Users", String(analytics.suspendedUsers)],
+      ["Customers", String(customers.length)],
+      ["Saha Profiles (Total)", String(sahas.length)],
+      ["Verified Sahas", String(analytics.verifiedSahas)],
+      ["Partner Organisations (Total)", String(orgs.length)],
+      ["Verified Partners", String(analytics.verifiedOrgs)],
+      ["Total Bookings", String(bookings.length)],
+      ["Unassigned Bookings", String(analytics.unassignedBookings)],
+      ["Paid Revenue (INR)", String(analytics.paidRevenue)],
+      ["Total Booking Value (INR)", String(analytics.totalBookingValue)],
+      ["Open Incidents", String(incidents.filter((i) => i.status !== "resolved" && i.status !== "closed").length)],
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${v.replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `lifesakhi-admin-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function handleSignOut() {
@@ -157,23 +450,31 @@ export function AdminDashboardPage() {
     navigate("/login");
   }
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center text-sm text-[#5B6864]">Loading LifeSakhi Operations Command Centre...</div>;
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#FAF7F2] text-sm text-[#5B6864]">
+        Loading LifeSakhi | Admin Command Centre...
+      </div>
+    );
+  }
 
   const verifiedSahas = sahas.filter((s) => s.verification_status === "verified");
   const openIncidents = incidents.filter((i) => i.status !== "resolved" && i.status !== "closed");
 
-  const navItems = [
+  const navItems: { id: AdminTab; label: string; icon: any; count: number }[] = [
+    { id: "analytics", label: "Analytics & Insights", icon: BarChart3, count: analytics.totalUsers },
+    { id: "users", label: "User Management", icon: UserCog, count: enrichedUsers.length },
+    { id: "saha", label: "Saha Management", icon: Users, count: sahas.length },
+    { id: "partners", label: "Partner Management", icon: Building2, count: orgs.length },
     { id: "bookings", label: "Bookings & Allocation", icon: CalendarCheck, count: bookings.length },
-    { id: "saha", label: "Saha Workforce", icon: Users, count: sahas.length },
-    { id: "partners", label: "Partners & Bulk", icon: Building2, count: orgs.length },
     { id: "incidents", label: "Incidents & SOS", icon: AlertTriangle, count: openIncidents.length },
     { id: "catalogue", label: "Service Catalogue", icon: Layers, count: services.length },
     { id: "audit", label: "Audit Logs", icon: FileSearch, count: auditLogs.length },
-  ] as const;
+  ];
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#1F2B28] flex flex-col">
-      {/* Top Branded Bar */}
+      {/* Unified LifeSakhi | Admin Header */}
       <header className="bg-[#1F2B28] text-[#FAF7F2] px-4 sm:px-8 py-3.5 border-b border-white/10 sticky top-0 z-20">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -181,7 +482,7 @@ export function AdminDashboardPage() {
               L
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <a href={ADMIN_APP_CONFIG.websiteUrl} className="font-display text-lg font-semibold hover:underline">
                   LifeSakhi <span className="text-stone-400 font-normal">|</span> Admin
                 </a>
@@ -189,23 +490,40 @@ export function AdminDashboardPage() {
                   {role}
                 </span>
               </div>
-              <p className="text-[11px] text-stone-300">Single Consolidated Operations &amp; Governance Console</p>
+              <p className="text-[11px] text-stone-300">
+                {adminEmail ? `${adminEmail} · ` : ""}Central Operations, Analytics &amp; Governance
+              </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <a href={ADMIN_APP_CONFIG.websiteUrl} className="hidden sm:inline-flex items-center gap-1 text-xs text-stone-300 hover:text-white">
-              Main Website <ExternalLink className="size-3.5" />
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={loadAll}
+              disabled={refreshing}
+              className="inline-flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3 py-2 rounded-full"
+              title="Refresh live data"
+            >
+              <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+            <a
+              href={ADMIN_APP_CONFIG.websiteUrl}
+              className="hidden md:inline-flex items-center gap-1 text-xs text-stone-300 hover:text-white px-2"
+            >
+              Visit LifeSakhi <ExternalLink className="size-3.5" />
             </a>
-            <button onClick={handleSignOut} className="inline-flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3.5 py-2 rounded-full">
+            <button
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3.5 py-2 rounded-full"
+            >
               <LogOut className="size-3.5" /> Sign Out
             </button>
           </div>
         </div>
       </header>
 
-      <div className="max-w-7xl w-full mx-auto flex-1 px-4 sm:px-8 py-6 grid lg:grid-cols-[240px_1fr] gap-6">
-        {/* Sidebar */}
+      <div className="max-w-7xl w-full mx-auto flex-1 px-4 sm:px-8 py-6 grid lg:grid-cols-[248px_1fr] gap-6">
+        {/* Sidebar Navigation */}
         <aside className="space-y-4">
           <nav className="card-soft p-2.5 flex lg:flex-col gap-1 overflow-x-auto">
             {navItems.map((item) => {
@@ -219,8 +537,17 @@ export function AdminDashboardPage() {
                     active ? "bg-[#1F4E46] text-white" : "text-[#3F4D49] hover:bg-[#FAF7F2]"
                   }`}
                 >
-                  <span className="flex items-center gap-2"><Icon className="size-4" />{item.label}</span>
-                  <span className={`text-[10px] px-2 py-0.5 rounded-full ${active ? "bg-white/20 text-white" : "bg-[#EDE0D4] text-[#1F2B28]"}`}>{item.count}</span>
+                  <span className="flex items-center gap-2">
+                    <Icon className="size-4" />
+                    {item.label}
+                  </span>
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full ${
+                      active ? "bg-white/20 text-white" : "bg-[#EDE0D4] text-[#1F2B28]"
+                    }`}
+                  >
+                    {item.count}
+                  </span>
                 </button>
               );
             })}
@@ -228,213 +555,758 @@ export function AdminDashboardPage() {
 
           <div className="hidden lg:block card-soft p-4 bg-[#E8F1EE]/60 border-[#1F4E46]/15 space-y-1.5">
             <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F4E46]">
-              <ShieldCheck className="size-4" /> Clinical Scope Enforced
+              <ShieldCheck className="size-4" /> Governance &amp; RBAC Active
             </div>
             <p className="text-[11px] text-[#4A5A55]">
-              Database RPCs automatically block unverified Sahas, double bookings, and non-nurse clinical assignments.
+              All user, Saha, partner, and booking actions are enforced by Supabase RLS and recorded in Audit Logs.
             </p>
           </div>
         </aside>
 
-        {/* Main Operations Workspace */}
+        {/* Main Workspace */}
         <main className="space-y-6 min-w-0">
           {notice && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 font-medium">
-              {notice}
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-900 font-medium flex items-center justify-between gap-2">
+              <span>{notice}</span>
+              <button onClick={() => setNotice(null)} className="text-amber-700 hover:underline font-semibold">
+                Dismiss
+              </button>
             </div>
           )}
 
-          {/* Live KPI Cards */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="card-soft p-5">
-              <div className="text-xs text-[#5B6864] flex items-center gap-1.5"><CalendarCheck className="size-4 text-[#1F4E46]" /> Total Bookings</div>
-              <div className="font-display text-3xl font-semibold mt-1">{bookings.length}</div>
+          {/* Top Live Ecosystem KPI Strip (6 Cards including Total Users!) */}
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5">
+            <button onClick={() => setTab("users")} className="card-soft p-4 text-left hover:border-[#1F4E46]/40 transition-colors">
+              <div className="text-[11px] text-[#5B6864] flex items-center gap-1.5">
+                <UserCog className="size-3.5 text-[#1F4E46]" /> Total Users
+              </div>
+              <div className="font-display text-2xl font-semibold mt-1">{analytics.totalUsers}</div>
+              <div className="text-[10px] text-emerald-700 font-medium mt-0.5">{analytics.activeUsers} active</div>
+            </button>
+
+            <button onClick={() => setTab("bookings")} className="card-soft p-4 text-left hover:border-[#1F4E46]/40 transition-colors">
+              <div className="text-[11px] text-[#5B6864] flex items-center gap-1.5">
+                <CalendarCheck className="size-3.5 text-[#1F4E46]" /> Bookings
+              </div>
+              <div className="font-display text-2xl font-semibold mt-1">{bookings.length}</div>
+              <div className="text-[10px] text-[#5B6864] mt-0.5">{analytics.unassignedBookings} unassigned</div>
+            </button>
+
+            <button onClick={() => setTab("saha")} className="card-soft p-4 text-left hover:border-[#1F4E46]/40 transition-colors">
+              <div className="text-[11px] text-[#5B6864] flex items-center gap-1.5">
+                <Users className="size-3.5 text-[#1F4E46]" /> Sahas
+              </div>
+              <div className="font-display text-2xl font-semibold mt-1">
+                {analytics.verifiedSahas}
+                <span className="text-xs font-sans text-[#6B7773]">/{sahas.length}</span>
+              </div>
+              <div className="text-[10px] text-amber-700 mt-0.5">{analytics.pendingSahas} pending</div>
+            </button>
+
+            <button onClick={() => setTab("partners")} className="card-soft p-4 text-left hover:border-[#1F4E46]/40 transition-colors">
+              <div className="text-[11px] text-[#5B6864] flex items-center gap-1.5">
+                <Building2 className="size-3.5 text-[#5B3758]" /> Partners
+              </div>
+              <div className="font-display text-2xl font-semibold mt-1">
+                {analytics.verifiedOrgs}
+                <span className="text-xs font-sans text-[#6B7773]">/{orgs.length}</span>
+              </div>
+              <div className="text-[10px] text-[#5B6864] mt-0.5">{bulkRequests.length} bulk reqs</div>
+            </button>
+
+            <div className="card-soft p-4">
+              <div className="text-[11px] text-[#5B6864] flex items-center gap-1.5">
+                <IndianRupee className="size-3.5 text-[#C46A4E]" /> Revenue
+              </div>
+              <div className="font-display text-2xl font-semibold mt-1">
+                ₹{(analytics.paidRevenue || analytics.totalBookingValue).toLocaleString("en-IN")}
+              </div>
+              <div className="text-[10px] text-[#5B6864] mt-0.5">{payments.length} txns</div>
             </div>
-            <div className="card-soft p-5">
-              <div className="text-xs text-[#5B6864] flex items-center gap-1.5"><Users className="size-4 text-[#1F4E46]" /> Verified Sahas</div>
-              <div className="font-display text-3xl font-semibold mt-1">{verifiedSahas.length} <span className="text-sm font-sans text-[#6B7773]">/ {sahas.length}</span></div>
-            </div>
-            <div className="card-soft p-5">
-              <div className="text-xs text-[#5B6864] flex items-center gap-1.5"><Building2 className="size-4 text-[#5B3758]" /> Partners / Bulk</div>
-              <div className="font-display text-3xl font-semibold mt-1">{orgs.length} <span className="text-sm font-sans text-[#6B7773]">/ {bulkRequests.length}</span></div>
-            </div>
-            <div className="card-soft p-5">
-              <div className="text-xs text-[#5B6864] flex items-center gap-1.5"><AlertTriangle className="size-4 text-[#C46A4E]" /> Open Incidents</div>
-              <div className="font-display text-3xl font-semibold mt-1 text-[#C46A4E]">{openIncidents.length}</div>
-            </div>
+
+            <button onClick={() => setTab("incidents")} className="card-soft p-4 text-left hover:border-[#C46A4E]/40 transition-colors">
+              <div className="text-[11px] text-[#5B6864] flex items-center gap-1.5">
+                <AlertTriangle className="size-3.5 text-[#C46A4E]" /> Open SOS
+              </div>
+              <div className="font-display text-2xl font-semibold mt-1 text-[#C46A4E]">{openIncidents.length}</div>
+              <div className="text-[10px] text-[#5B6864] mt-0.5">{incidents.length} total logged</div>
+            </button>
           </div>
 
-          <section className="card-soft p-6 overflow-x-auto">
-            {tab === "bookings" && (
-              <div className="space-y-4">
-                <h2 className="font-display text-xl font-semibold">Bookings &amp; Saha Allocation ({bookings.length})</h2>
-                {bookings.length === 0 ? (
-                  <p className="text-xs text-[#5B6864]">No booking records yet. Bookings submitted from the Customer App appear here immediately.</p>
-                ) : (
-                  <table className="w-full text-xs text-left">
-                    <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
-                      <tr><th className="py-2.5 pr-3">ID</th><th className="pr-3">Customer</th><th className="pr-3">Service</th><th className="pr-3">Date</th><th className="pr-3">Status</th><th className="pr-3">Allocate Saha</th><th>Actions</th></tr>
-                    </thead>
-                    <tbody>
-                      {bookings.map((b) => (
-                        <tr key={b.booking_id} className="border-b border-[#F2ECE4]">
-                          <td className="py-3 pr-3 font-mono font-semibold text-[#1F4E46]">{b.booking_id}</td>
-                          <td className="pr-3">{b.customer_name} ({b.city})</td>
-                          <td className="pr-3">{b.service_category}</td>
-                          <td className="pr-3">{b.start_date}</td>
-                          <td className="pr-3"><span className="px-2 py-0.5 rounded-full bg-[#E8F1EE] text-[#1F4E46] capitalize font-semibold">{b.booking_status}</span></td>
-                          <td className="pr-3">
-                            <div className="flex gap-1.5">
-                              <select
-                                value={selectedSahaByBooking[b.booking_id] || b.assigned_attendant_id || ""}
-                                onChange={(e) => setSelectedSahaByBooking((prev) => ({ ...prev, [b.booking_id]: e.target.value }))}
-                                className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs"
-                              >
-                                <option value="">Select Saha...</option>
-                                {verifiedSahas.map((s) => (
-                                  <option key={s.attendant_id} value={s.attendant_id}>{s.full_name} ({s.city})</option>
-                                ))}
-                              </select>
-                              <button onClick={() => handleAssignSaha(b.booking_id)} className="px-3 h-8 rounded-lg bg-[#1F4E46] text-white font-semibold">Assign</button>
-                            </div>
-                          </td>
-                          <td>
-                            <div className="flex gap-1.5">
-                              <button onClick={() => handleBookingStatus(b.booking_id, "confirmed")} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">Confirm</button>
-                              <button onClick={() => handleBookingStatus(b.booking_id, "completed")} className="px-2.5 py-1 rounded-lg bg-[#EDE0D4] text-[#1F2B28] font-semibold">Complete</button>
-                              <button onClick={() => handleBookingStatus(b.booking_id, "rejected")} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">Reject</button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            )}
-
-            {tab === "saha" && (
-              <div className="space-y-4">
-                <h2 className="font-display text-xl font-semibold">Saha Workforce Verification ({sahas.length})</h2>
-                <table className="w-full text-xs text-left">
-                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]"><tr><th className="py-2.5">ID</th><th>Name</th><th>City</th><th>Qualifications</th><th>Status</th><th>Action</th></tr></thead>
-                  <tbody>
-                    {sahas.map((s) => (
-                      <tr key={s.attendant_id} className="border-b border-[#F2ECE4]">
-                        <td className="py-3 font-mono text-[#1F4E46]">{s.attendant_id}</td>
-                        <td className="font-medium">{s.full_name}</td>
-                        <td>{s.city}</td>
-                        <td>{s.qualifications || "—"}</td>
-                        <td className="capitalize font-semibold">{s.verification_status}</td>
-                        <td className="space-x-2">
-                          <button onClick={() => handleSahaVerify(s.attendant_id, "verified")} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">Approve</button>
-                          <button onClick={() => handleSahaVerify(s.attendant_id, "rejected")} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">Reject</button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {tab === "partners" && (
-              <div className="space-y-6">
+          {/* ─── TAB 1: COMPLETE ANALYTICS & INSIGHTS ──────────────────────────── */}
+          {tab === "analytics" && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-xl font-semibold mb-3">Partner Organisations ({orgs.length})</h2>
-                  <table className="w-full text-xs text-left">
-                    <thead className="border-b border-[#E8E2D9] text-[#5B6864]"><tr><th className="py-2">Code</th><th>Name</th><th>Category</th><th>Status</th><th>Action</th></tr></thead>
-                    <tbody>
-                      {orgs.map((o) => (
-                        <tr key={o.id} className="border-b border-[#F2ECE4]">
-                          <td className="py-3 font-mono text-[#1F4E46]">{o.org_code}</td>
-                          <td className="font-medium">{o.name}</td>
-                          <td className="uppercase">{o.category}</td>
-                          <td className="capitalize font-semibold">{o.verification_status}</td>
-                          <td className="space-x-2">
-                            <button onClick={() => handlePartnerVerify(o.id, "verified")} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">Verify</button>
-                            <button onClick={() => handlePartnerVerify(o.id, "rejected")} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">Reject</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <h2 className="font-display text-2xl font-semibold">Ecosystem Analytics &amp; Operational Insights</h2>
+                  <p className="text-xs text-[#5B6864]">
+                    Live telemetry across users, Sahas, partners, bookings, and regional South India operations.
+                  </p>
                 </div>
-                <div>
-                  <h2 className="font-display text-lg font-semibold mb-3">Institutional &amp; SHG Requests ({bulkRequests.length})</h2>
-                  {bulkRequests.length === 0 ? <p className="text-xs text-[#5B6864]">No institutional requests submitted yet.</p> : (
-                    <table className="w-full text-xs text-left">
-                      <thead className="border-b border-[#E8E2D9] text-[#5B6864]"><tr><th className="py-2">Code</th><th>Type</th><th>Service</th><th>City</th><th>Headcount</th><th>Status</th></tr></thead>
-                      <tbody>
-                        {bulkRequests.map((r) => (
-                          <tr key={r.id} className="border-b border-[#F2ECE4]">
-                            <td className="py-2.5 font-mono">{r.request_code}</td><td>{r.request_type}</td><td>{r.service_category}</td><td>{r.city}</td><td>{r.headcount}</td><td className="capitalize font-semibold">{r.status}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                <button
+                  onClick={handleExportAnalyticsCsv}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#1F4E46] text-white px-4 py-2 text-xs font-semibold hover:bg-[#163a34]"
+                >
+                  <Download className="size-3.5" /> Export CSV Report
+                </button>
+              </div>
+
+              {/* Actionable Operational Insights */}
+              <div className="grid md:grid-cols-3 gap-4">
+                <div className="card-soft p-5 border-[#1F4E46]/20 bg-[#E8F1EE]/40 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F4E46]">
+                    <Sparkles className="size-4" /> Workforce Readiness
+                  </div>
+                  <p className="text-2xl font-display font-semibold">{analytics.sahaVerificationRate}% Verified</p>
+                  <p className="text-xs text-[#4A5A55]">
+                    {analytics.pendingSahas > 0
+                      ? `${analytics.pendingSahas} Saha profile(s) awaiting admin approval.`
+                      : "All registered Saha profiles have been reviewed."}
+                  </p>
+                </div>
+
+                <div className="card-soft p-5 border-[#5B3758]/20 bg-[#5B3758]/5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#5B3758]">
+                    <TrendingUp className="size-4" /> Regional Demand Leader
+                  </div>
+                  <p className="text-2xl font-display font-semibold">
+                    {analytics.topCity ? `${analytics.topCity[0]} (${analytics.topCity[1]})` : "Ready for Bookings"}
+                  </p>
+                  <p className="text-xs text-[#4A5A55]">
+                    {analytics.topService
+                      ? `Most requested service: ${analytics.topService[0]} (${analytics.topService[1]}).`
+                      : "City and service demand rankings populate automatically as bookings arrive."}
+                  </p>
+                </div>
+
+                <div className="card-soft p-5 border-[#C46A4E]/25 bg-[#C46A4E]/5 space-y-1.5">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#C46A4E]">
+                    <AlertTriangle className="size-4" /> Action Queue
+                  </div>
+                  <p className="text-2xl font-display font-semibold">
+                    {analytics.unassignedBookings + analytics.pendingSahas + analytics.pendingOrgs} Items
+                  </p>
+                  <p className="text-xs text-[#4A5A55]">
+                    {analytics.unassignedBookings} unassigned bookings · {analytics.pendingSahas} pending Sahas · {analytics.pendingOrgs} pending partners.
+                  </p>
+                </div>
+              </div>
+
+              {/* Distribution Breakdowns */}
+              <div className="grid md:grid-cols-2 gap-6">
+                {/* User Role Distribution */}
+                <div className="card-soft p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display text-lg font-semibold">User Breakdown by Role</h3>
+                    <span className="text-xs text-[#5B6864]">{analytics.totalUsers} total accounts</span>
+                  </div>
+                  <div className="space-y-3">
+                    {[
+                      { label: "Customers / Families", count: analytics.roleCounts.customer, color: "bg-[#C46A4E]" },
+                      { label: "Saha Attendants", count: analytics.roleCounts.saha_attendant, color: "bg-[#1F4E46]" },
+                      { label: "Partner Organisations", count: analytics.roleCounts.partner, color: "bg-[#5B3758]" },
+                      { label: "Admin & Support Staff", count: analytics.roleCounts.admin, color: "bg-[#D4A853]" },
+                    ].map((row) => {
+                      const pct = analytics.totalUsers ? Math.round((row.count / analytics.totalUsers) * 100) : 0;
+                      return (
+                        <div key={row.label} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-medium text-[#1F2B28]">{row.label}</span>
+                            <span className="font-semibold text-[#5B6864]">
+                              {row.count} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2.5 rounded-full bg-[#F2ECE4] overflow-hidden">
+                            <div className={`h-full rounded-full ${row.color}`} style={{ width: `${Math.max(pct, row.count > 0 ? 6 : 0)}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Bookings by City */}
+                <div className="card-soft p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display text-lg font-semibold">Bookings by City</h3>
+                    <span className="text-xs text-[#5B6864]">{bookings.length} total</span>
+                  </div>
+                  {analytics.bookingsByCity.length === 0 ? (
+                    <p className="text-xs text-[#5B6864] py-4">No bookings recorded yet across active cities.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {analytics.bookingsByCity.map(([city, count]) => {
+                        const pct = bookings.length ? Math.round((count / bookings.length) * 100) : 0;
+                        return (
+                          <div key={city} className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span className="font-medium">{city}</span>
+                              <span className="font-semibold text-[#5B6864]">
+                                {count} ({pct}%)
+                              </span>
+                            </div>
+                            <div className="h-2.5 rounded-full bg-[#F2ECE4] overflow-hidden">
+                              <div className="h-full rounded-full bg-[#1F4E46]" style={{ width: `${Math.max(pct, 6)}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bookings by Status */}
+                <div className="card-soft p-6 space-y-4">
+                  <h3 className="font-display text-lg font-semibold">Booking Lifecycle Funnel</h3>
+                  {analytics.bookingsByStatus.length === 0 ? (
+                    <p className="text-xs text-[#5B6864] py-4">Booking statuses will chart here once bookings are created.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {analytics.bookingsByStatus.map(([status, count]) => (
+                        <div key={status} className="rounded-2xl border border-[#E8E2D9] bg-[#FAF7F2] p-3.5">
+                          <div className="text-[11px] uppercase tracking-wider text-[#5B6864]">{status}</div>
+                          <div className="font-display text-2xl font-semibold mt-1">{count}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bookings by Service Category */}
+                <div className="card-soft p-6 space-y-4">
+                  <h3 className="font-display text-lg font-semibold">Demand by Service Category</h3>
+                  {analytics.bookingsByService.length === 0 ? (
+                    <p className="text-xs text-[#5B6864] py-4">Service demand distribution will appear once bookings are submitted.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {analytics.bookingsByService.map(([svc, count]) => {
+                        const pct = bookings.length ? Math.round((count / bookings.length) * 100) : 0;
+                        return (
+                          <div key={svc} className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span className="font-medium">{svc}</span>
+                              <span className="font-semibold text-[#5B6864]">{count}</span>
+                            </div>
+                            <div className="h-2 rounded-full bg-[#F2ECE4] overflow-hidden">
+                              <div className="h-full rounded-full bg-[#C46A4E]" style={{ width: `${Math.max(pct, 8)}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
               </div>
-            )}
+            </div>
+          )}
 
-            {tab === "incidents" && (
-              <div className="space-y-4">
-                <h2 className="font-display text-xl font-semibold">Safety Incidents &amp; Escalations ({incidents.length})</h2>
-                {incidents.length === 0 ? <p className="text-xs text-[#5B6864]">No open safety incidents.</p> : (
-                  <table className="w-full text-xs text-left">
-                    <thead className="border-b border-[#E8E2D9] text-[#5B6864]"><tr><th className="py-2">Code</th><th>Severity</th><th>Category</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
-                    <tbody>
-                      {incidents.map((i) => (
-                        <tr key={i.id} className="border-b border-[#F2ECE4]">
-                          <td className="py-2.5 font-mono">{i.incident_code}</td><td className="uppercase font-bold text-red-700">{i.severity}</td><td>{i.category}</td><td>{i.description}</td><td>{i.status}</td>
-                          <td>{i.status !== "resolved" && <button onClick={() => handleResolveIncident(i.id)} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">Resolve</button>}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+          {/* ─── TAB 2: USER MANAGEMENT ────────────────────────────────────────── */}
+          {tab === "users" && (
+            <section className="card-soft p-6 space-y-4 overflow-x-auto">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold">User Management ({filteredUsers.length} / {enrichedUsers.length})</h2>
+                  <p className="text-xs text-[#5B6864]">Manage account statuses, inspect roles, and grant permissions across all LifeSakhi users.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="size-3.5 text-[#6B7773] absolute left-3 top-2.5" />
+                    <input
+                      value={userSearch}
+                      onChange={(e) => setUserSearch(e.target.value)}
+                      placeholder="Search name, email, city..."
+                      className="h-8 pl-8 pr-3 rounded-lg border border-[#D8CFC4] text-xs bg-white"
+                    />
+                  </div>
+                  <select value={userRoleFilter} onChange={(e) => setUserRoleFilter(e.target.value)} className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs bg-white">
+                    <option value="all">All Roles</option>
+                    <option value="customer">Customer</option>
+                    <option value="saha_attendant">Saha Attendant</option>
+                    <option value="partner_admin">Partner Admin</option>
+                    <option value="operations_admin">Operations Admin</option>
+                    <option value="super_admin">Super Admin</option>
+                  </select>
+                  <select value={userStatusFilter} onChange={(e) => setUserStatusFilter(e.target.value)} className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs bg-white">
+                    <option value="all">All Statuses</option>
+                    <option value="active">Active</option>
+                    <option value="pending">Pending</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="deactivated">Deactivated</option>
+                  </select>
+                </div>
               </div>
-            )}
 
-            {tab === "catalogue" && (
-              <div className="space-y-4">
-                <h2 className="font-display text-xl font-semibold">Authoritative Central Service Catalogue ({services.length})</h2>
+              {filteredUsers.length === 0 ? (
+                <p className="text-xs text-[#5B6864] py-4">No users match the selected filters.</p>
+              ) : (
                 <table className="w-full text-xs text-left">
-                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]"><tr><th className="py-2">ID</th><th>Title</th><th>Rate</th><th>Clinical?</th><th>Operational Status</th></tr></thead>
+                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                    <tr>
+                      <th className="py-2.5 pr-3">Name &amp; Email</th>
+                      <th className="pr-3">City / Phone</th>
+                      <th className="pr-3">Roles</th>
+                      <th className="pr-3">Status</th>
+                      <th className="pr-3">Grant Role</th>
+                      <th>Account Actions</th>
+                    </tr>
+                  </thead>
                   <tbody>
-                    {services.map((s) => (
-                      <tr key={s.service_id} className="border-b border-[#F2ECE4]">
-                        <td className="py-2.5 font-mono text-[#1F4E46]">{s.service_id}</td>
-                        <td className="font-medium">{s.title}</td>
-                        <td>{s.starting_price_inr ? `₹${s.starting_price_inr}/${s.pricing_unit}` : "Enquiry"}</td>
-                        <td>{s.requires_clinical_review ? "Yes (Nurse)" : "No"}</td>
-                        <td>
-                          <select value={s.operational_status} onChange={(e) => handleServiceStatus(s.service_id, e.target.value)} className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs">
-                            <option value="operational">operational</option>
-                            <option value="enquiry_only">enquiry_only</option>
-                            <option value="coming_soon">coming_soon</option>
-                            <option value="temporarily_unavailable">temporarily_unavailable</option>
+                    {filteredUsers.map((u) => (
+                      <tr key={u.id} className="border-b border-[#F2ECE4]">
+                        <td className="py-3 pr-3">
+                          <div className="font-semibold text-[#1F2B28]">{u.full_name}</div>
+                          <div className="text-[11px] text-[#5B6864]">{u.email}</div>
+                        </td>
+                        <td className="pr-3">
+                          <div>{u.city || "—"}</div>
+                          <div className="text-[11px] text-[#5B6864]">{u.phone || "—"}</div>
+                        </td>
+                        <td className="pr-3">
+                          <div className="flex flex-wrap gap-1">
+                            {u.roles.map((r: string) => (
+                              <span key={r} className="px-2 py-0.5 rounded-full bg-[#E8F1EE] text-[#1F4E46] text-[10px] font-bold">
+                                {r}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="pr-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                              u.account_status === "active"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : u.account_status === "suspended"
+                                ? "bg-amber-50 text-amber-800"
+                                : "bg-red-50 text-red-700"
+                            }`}
+                          >
+                            {u.account_status}
+                          </span>
+                        </td>
+                        <td className="pr-3">
+                          <select
+                            defaultValue=""
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                handleAssignUserRole(u.id, u.email, e.target.value);
+                                e.target.value = "";
+                              }
+                            }}
+                            className="h-7 rounded-lg border border-[#D8CFC4] px-2 text-[11px] bg-white"
+                          >
+                            <option value="">+ Add role...</option>
+                            <option value="customer">customer</option>
+                            <option value="saha_attendant">saha_attendant</option>
+                            <option value="partner_admin">partner_admin</option>
+                            <option value="operations_admin">operations_admin</option>
+                            <option value="support_agent">support_agent</option>
                           </select>
+                        </td>
+                        <td>
+                          <div className="flex gap-1.5">
+                            {u.account_status !== "active" && (
+                              <button
+                                onClick={() => handleUserStatus(u.id, u.email, "active")}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold"
+                              >
+                                <CheckCircle2 className="size-3" /> Activate
+                              </button>
+                            )}
+                            {u.account_status !== "suspended" && (
+                              <button
+                                onClick={() => handleUserStatus(u.id, u.email, "suspended")}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold"
+                              >
+                                <Ban className="size-3" /> Suspend
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          )}
+
+          {/* ─── TAB 3: SAHA MANAGEMENT ────────────────────────────────────────── */}
+          {tab === "saha" && (
+            <section className="card-soft p-6 space-y-4 overflow-x-auto">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold">Saha Workforce Management ({filteredSahas.length} / {sahas.length})</h2>
+                  <p className="text-xs text-[#5B6864]">Verify credentials, approve onboarding, suspend or reject Saha profiles.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="size-3.5 text-[#6B7773] absolute left-3 top-2.5" />
+                    <input
+                      value={sahaSearch}
+                      onChange={(e) => setSahaSearch(e.target.value)}
+                      placeholder="Search Saha name, ID, city..."
+                      className="h-8 pl-8 pr-3 rounded-lg border border-[#D8CFC4] text-xs bg-white"
+                    />
+                  </div>
+                  <select value={sahaStatusFilter} onChange={(e) => setSahaStatusFilter(e.target.value)} className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs bg-white">
+                    <option value="all">All Statuses</option>
+                    <option value="verified">Verified</option>
+                    <option value="pending">Pending</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="suspended">Suspended</option>
+                  </select>
+                </div>
+              </div>
+
+              <table className="w-full text-xs text-left">
+                <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                  <tr>
+                    <th className="py-2.5 pr-3">ID</th>
+                    <th className="pr-3">Name</th>
+                    <th className="pr-3">City</th>
+                    <th className="pr-3">Qualifications</th>
+                    <th className="pr-3">Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredSahas.map((s) => (
+                    <tr key={s.attendant_id} className="border-b border-[#F2ECE4]">
+                      <td className="py-3 pr-3 font-mono text-[#1F4E46]">{s.attendant_id}</td>
+                      <td className="pr-3 font-medium">{s.full_name}</td>
+                      <td className="pr-3">{s.city || "—"}</td>
+                      <td className="pr-3">{s.qualifications || "—"}</td>
+                      <td className="pr-3">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                            s.verification_status === "verified"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : s.verification_status === "rejected" || s.verification_status === "suspended"
+                              ? "bg-red-50 text-red-700"
+                              : "bg-amber-50 text-amber-800"
+                          }`}
+                        >
+                          {s.verification_status || "pending"}
+                        </span>
+                      </td>
+                      <td className="space-x-1.5 whitespace-nowrap">
+                        <button onClick={() => handleSahaVerify(s.attendant_id, "verified")} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">
+                          Approve
+                        </button>
+                        <button onClick={() => handleSahaVerify(s.attendant_id, "suspended")} className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold">
+                          Suspend
+                        </button>
+                        <button onClick={() => handleSahaVerify(s.attendant_id, "rejected")} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">
+                          Reject
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          {/* ─── TAB 4: PARTNER MANAGEMENT ─────────────────────────────────────── */}
+          {tab === "partners" && (
+            <section className="card-soft p-6 space-y-6 overflow-x-auto">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold">Partner Organisations ({filteredOrgs.length} / {orgs.length})</h2>
+                    <p className="text-xs text-[#5B6864]">Verify hospitals, NGOs, SHGs, and corporate partners and oversee institutional requests.</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <Search className="size-3.5 text-[#6B7773] absolute left-3 top-2.5" />
+                      <input
+                        value={partnerSearch}
+                        onChange={(e) => setPartnerSearch(e.target.value)}
+                        placeholder="Search partner, code, city..."
+                        className="h-8 pl-8 pr-3 rounded-lg border border-[#D8CFC4] text-xs bg-white"
+                      />
+                    </div>
+                    <select value={partnerStatusFilter} onChange={(e) => setPartnerStatusFilter(e.target.value)} className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs bg-white">
+                      <option value="all">All Statuses</option>
+                      <option value="verified">Verified</option>
+                      <option value="pending">Pending</option>
+                      <option value="rejected">Rejected</option>
+                      <option value="suspended">Suspended</option>
+                    </select>
+                  </div>
+                </div>
+
+                <table className="w-full text-xs text-left">
+                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                    <tr>
+                      <th className="py-2 pr-3">Code</th>
+                      <th className="pr-3">Name</th>
+                      <th className="pr-3">Category</th>
+                      <th className="pr-3">City</th>
+                      <th className="pr-3">Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredOrgs.map((o) => (
+                      <tr key={o.id} className="border-b border-[#F2ECE4]">
+                        <td className="py-3 pr-3 font-mono text-[#1F4E46]">{o.org_code}</td>
+                        <td className="pr-3 font-medium">{o.name}</td>
+                        <td className="pr-3 uppercase">{o.category}</td>
+                        <td className="pr-3">{o.city || "—"}</td>
+                        <td className="pr-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold capitalize ${
+                              o.verification_status === "verified"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : o.verification_status === "rejected" || o.verification_status === "suspended"
+                                ? "bg-red-50 text-red-700"
+                                : "bg-amber-50 text-amber-800"
+                            }`}
+                          >
+                            {o.verification_status || "pending"}
+                          </span>
+                        </td>
+                        <td className="space-x-1.5 whitespace-nowrap">
+                          <button onClick={() => handlePartnerVerify(o.id, o.name, "verified")} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">
+                            Verify
+                          </button>
+                          <button onClick={() => handlePartnerVerify(o.id, o.name, "suspended")} className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 font-semibold">
+                            Suspend
+                          </button>
+                          <button onClick={() => handlePartnerVerify(o.id, o.name, "rejected")} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">
+                            Reject
+                          </button>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
 
-            {tab === "audit" && (
-              <div className="space-y-4">
-                <h2 className="font-display text-xl font-semibold">System Audit Logs ({auditLogs.length})</h2>
-                {auditLogs.length === 0 ? <p className="text-xs text-[#5B6864]">No audit entries logged yet.</p> : (
+              <div className="pt-4 border-t border-[#E8E2D9]">
+                <h3 className="font-display text-lg font-semibold mb-3">Institutional &amp; SHG Requests ({bulkRequests.length})</h3>
+                {bulkRequests.length === 0 ? (
+                  <p className="text-xs text-[#5B6864]">No institutional requests submitted yet.</p>
+                ) : (
                   <table className="w-full text-xs text-left">
-                    <thead className="border-b border-[#E8E2D9] text-[#5B6864]"><tr><th className="py-2">Action</th><th>Role</th><th>Target</th><th>Description</th></tr></thead>
-                    <tbody>{auditLogs.map((l) => <tr key={l.log_id} className="border-b border-[#F2ECE4]"><td className="py-2.5 font-mono text-[#1F4E46]">{l.action}</td><td>{l.actor_role}</td><td>{l.target_id}</td><td>{l.description}</td></tr>)}</tbody>
+                    <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                      <tr>
+                        <th className="py-2">Code</th>
+                        <th>Type</th>
+                        <th>Service</th>
+                        <th>City</th>
+                        <th>Headcount</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bulkRequests.map((r) => (
+                        <tr key={r.id} className="border-b border-[#F2ECE4]">
+                          <td className="py-2.5 font-mono">{r.request_code}</td>
+                          <td>{r.request_type}</td>
+                          <td>{r.service_category}</td>
+                          <td>{r.city}</td>
+                          <td>{r.headcount}</td>
+                          <td className="capitalize font-semibold">{r.status}</td>
+                          <td className="space-x-1.5 whitespace-nowrap">
+                            <button onClick={() => handleBulkRequestStatus(r.id, r.request_code, "approved")} className="px-2 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">
+                              Approve
+                            </button>
+                            <button onClick={() => handleBulkRequestStatus(r.id, r.request_code, "rejected")} className="px-2 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">
+                              <XCircle className="size-3 inline mr-0.5" /> Reject
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
                   </table>
                 )}
               </div>
-            )}
-          </section>
+            </section>
+          )}
+
+          {/* ─── TAB 5: BOOKINGS & ALLOCATION ──────────────────────────────────── */}
+          {tab === "bookings" && (
+            <section className="card-soft p-6 overflow-x-auto space-y-4">
+              <h2 className="font-display text-xl font-semibold">Bookings &amp; Saha Allocation ({bookings.length})</h2>
+              {bookings.length === 0 ? (
+                <p className="text-xs text-[#5B6864]">No booking records yet. Bookings submitted from the Customer App appear here immediately.</p>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                    <tr>
+                      <th className="py-2.5 pr-3">ID</th>
+                      <th className="pr-3">Customer</th>
+                      <th className="pr-3">Service</th>
+                      <th className="pr-3">Date</th>
+                      <th className="pr-3">Status</th>
+                      <th className="pr-3">Allocate Saha</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {bookings.map((b) => (
+                      <tr key={b.booking_id} className="border-b border-[#F2ECE4]">
+                        <td className="py-3 pr-3 font-mono font-semibold text-[#1F4E46]">{b.booking_id}</td>
+                        <td className="pr-3">{b.customer_name} ({b.city})</td>
+                        <td className="pr-3">{b.service_category}</td>
+                        <td className="pr-3">{b.start_date}</td>
+                        <td className="pr-3">
+                          <span className="px-2 py-0.5 rounded-full bg-[#E8F1EE] text-[#1F4E46] capitalize font-semibold">{b.booking_status}</span>
+                        </td>
+                        <td className="pr-3">
+                          <div className="flex gap-1.5">
+                            <select
+                              value={selectedSahaByBooking[b.booking_id] || b.assigned_attendant_id || ""}
+                              onChange={(e) => setSelectedSahaByBooking((prev) => ({ ...prev, [b.booking_id]: e.target.value }))}
+                              className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs"
+                            >
+                              <option value="">Select Saha...</option>
+                              {verifiedSahas.map((s) => (
+                                <option key={s.attendant_id} value={s.attendant_id}>
+                                  {s.full_name} ({s.city})
+                                </option>
+                              ))}
+                            </select>
+                            <button onClick={() => handleAssignSaha(b.booking_id)} className="px-3 h-8 rounded-lg bg-[#1F4E46] text-white font-semibold">
+                              Assign
+                            </button>
+                          </div>
+                        </td>
+                        <td>
+                          <div className="flex gap-1.5">
+                            <button onClick={() => handleBookingStatus(b.booking_id, "confirmed")} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">
+                              Confirm
+                            </button>
+                            <button onClick={() => handleBookingStatus(b.booking_id, "completed")} className="px-2.5 py-1 rounded-lg bg-[#EDE0D4] text-[#1F2B28] font-semibold">
+                              Complete
+                            </button>
+                            <button onClick={() => handleBookingStatus(b.booking_id, "rejected")} className="px-2.5 py-1 rounded-lg bg-red-50 text-red-700 font-semibold">
+                              Reject
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          )}
+
+          {/* ─── TAB 6: INCIDENTS & SOS ────────────────────────────────────────── */}
+          {tab === "incidents" && (
+            <section className="card-soft p-6 overflow-x-auto space-y-4">
+              <h2 className="font-display text-xl font-semibold">Safety Incidents &amp; Escalations ({incidents.length})</h2>
+              {incidents.length === 0 ? (
+                <p className="text-xs text-[#5B6864]">No open safety incidents.</p>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                    <tr>
+                      <th className="py-2">Code</th>
+                      <th>Severity</th>
+                      <th>Category</th>
+                      <th>Description</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {incidents.map((i) => (
+                      <tr key={i.id} className="border-b border-[#F2ECE4]">
+                        <td className="py-2.5 font-mono">{i.incident_code}</td>
+                        <td className="uppercase font-bold text-red-700">{i.severity}</td>
+                        <td>{i.category}</td>
+                        <td>{i.description}</td>
+                        <td>{i.status}</td>
+                        <td>
+                          {i.status !== "resolved" && (
+                            <button onClick={() => handleResolveIncident(i.id)} className="px-2.5 py-1 rounded-lg bg-[#E8F1EE] text-[#1F4E46] font-semibold">
+                              Resolve
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          )}
+
+          {/* ─── TAB 7: SERVICE CATALOGUE ──────────────────────────────────────── */}
+          {tab === "catalogue" && (
+            <section className="card-soft p-6 overflow-x-auto space-y-4">
+              <h2 className="font-display text-xl font-semibold">Authoritative Central Service Catalogue ({services.length})</h2>
+              <table className="w-full text-xs text-left">
+                <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                  <tr>
+                    <th className="py-2">ID</th>
+                    <th>Title</th>
+                    <th>Rate</th>
+                    <th>Clinical?</th>
+                    <th>Operational Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {services.map((s) => (
+                    <tr key={s.service_id} className="border-b border-[#F2ECE4]">
+                      <td className="py-2.5 font-mono text-[#1F4E46]">{s.service_id}</td>
+                      <td className="font-medium">{s.title}</td>
+                      <td>{s.starting_price_inr ? `₹${s.starting_price_inr}/${s.pricing_unit}` : "Enquiry"}</td>
+                      <td>{s.requires_clinical_review ? "Yes (Nurse)" : "No"}</td>
+                      <td>
+                        <select
+                          value={s.operational_status}
+                          onChange={(e) => handleServiceStatus(s.service_id, e.target.value)}
+                          className="h-8 rounded-lg border border-[#D8CFC4] px-2 text-xs"
+                        >
+                          <option value="operational">operational</option>
+                          <option value="enquiry_only">enquiry_only</option>
+                          <option value="coming_soon">coming_soon</option>
+                          <option value="temporarily_unavailable">temporarily_unavailable</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+
+          {/* ─── TAB 8: AUDIT LOGS ─────────────────────────────────────────────── */}
+          {tab === "audit" && (
+            <section className="card-soft p-6 overflow-x-auto space-y-4">
+              <h2 className="font-display text-xl font-semibold">System Audit Logs ({auditLogs.length})</h2>
+              {auditLogs.length === 0 ? (
+                <p className="text-xs text-[#5B6864]">No audit entries logged yet. Every admin action you take is recorded here automatically.</p>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead className="border-b border-[#E8E2D9] text-[#5B6864]">
+                    <tr>
+                      <th className="py-2">Action</th>
+                      <th>Role</th>
+                      <th>Target</th>
+                      <th>Description</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditLogs.map((l) => (
+                      <tr key={l.log_id} className="border-b border-[#F2ECE4]">
+                        <td className="py-2.5 font-mono text-[#1F4E46]">{l.action}</td>
+                        <td>{l.actor_role}</td>
+                        <td>{l.target_id}</td>
+                        <td>{l.description}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </section>
+          )}
         </main>
       </div>
     </div>
