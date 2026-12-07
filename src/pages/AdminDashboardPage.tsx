@@ -21,9 +21,11 @@ import {
   XCircle,
   Ban,
   Sparkles,
+  KeyRound,
 } from "lucide-react";
 import { supabase, ADMIN_APP_CONFIG } from "../lib/supabase";
 import { isAuthorizedAdminRole } from "./LoginPage";
+import { ChangePasswordModal } from "../components/ChangePasswordModal";
 
 type AdminTab =
   | "analytics"
@@ -59,6 +61,7 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pwModalOpen, setPwModalOpen] = useState(false);
 
   // Filters
   const [userSearch, setUserSearch] = useState("");
@@ -522,6 +525,15 @@ export function AdminDashboardPage() {
               Visit LifeSakhi <ExternalLink className="size-3.5" />
             </a>
             <button
+              type="button"
+              onClick={() => setPwModalOpen(true)}
+              className="inline-flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3 py-2 rounded-full"
+              title="Change Password"
+            >
+              <KeyRound className="size-3.5" />
+              <span className="hidden sm:inline">Password</span>
+            </button>
+            <button
               onClick={handleSignOut}
               className="inline-flex items-center gap-1.5 text-xs bg-white/10 hover:bg-white/20 px-3.5 py-2 rounded-full"
             >
@@ -530,6 +542,8 @@ export function AdminDashboardPage() {
           </div>
         </div>
       </header>
+
+      <ChangePasswordModal open={pwModalOpen} onClose={() => setPwModalOpen(false)} />
 
       <div className="max-w-7xl w-full mx-auto flex-1 px-4 sm:px-8 py-6 grid lg:grid-cols-[248px_1fr] gap-6">
         {/* Sidebar Navigation */}
