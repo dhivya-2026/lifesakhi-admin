@@ -319,6 +319,15 @@ export function AdminDashboardPage() {
   async function handleBookingStatus(bookingId: string, nextStatus: string) {
     if (!supabase) return;
     setNotice(null);
+    const { error: rpcErr } = await supabase.rpc("transition_booking_status", {
+      p_booking_id: bookingId,
+      p_next_status: nextStatus,
+    });
+    if (!rpcErr) {
+      setNotice(`Booking ${bookingId} updated to ${nextStatus}.`);
+      await loadAll();
+      return;
+    }
     const { error } = await supabase
       .from("bookings")
       .update({ booking_status: nextStatus, updated_at: new Date().toISOString() })
