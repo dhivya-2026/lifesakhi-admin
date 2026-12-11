@@ -888,10 +888,10 @@ export function PartnersAndDemandModule({
     setBusyId(null);
   };
 
-  const reviewPartnerSubmission = async (id: string, status: "approved" | "rejected") => {
+  const reviewPartnerSubmission = async (id: string, status: "selected" | "rejected") => {
     if (!supabase) return;
     setBusyId(id);
-    const { error } = await supabase.from("partner_workforce_submissions").update({ status }).eq("id", id);
+    const { error } = await supabase.from("partner_workforce_submissions").update({ review_status: status }).eq("id", id);
     if (error) onNotice(error.message);
     else {
       await onLogAdminAction(`partner_submission.${status}`, id, `Partner workforce candidate ${status}`);
@@ -905,20 +905,25 @@ export function PartnersAndDemandModule({
     e.preventDefault();
     if (!supabase || !reqTitle.trim()) return;
     setBusyId("create_wf_req");
+    const code = `PWR-${Date.now().toString(36).toUpperCase()}`;
     const { error } = await supabase.from("partner_workforce_requests").insert({
-      title: reqTitle.trim(),
+      request_code: code,
       city: reqCity,
+      service_id: reqSkill.toLowerCase().includes("nurs") ? "nursing-services" : "elderly-care",
       required_skill: reqSkill,
-      requested_count: reqCount,
+      shift_slot: "morning",
+      needed_from: new Date().toISOString().slice(0, 10),
+      required_headcount: Number(reqCount) || 1,
+      description: reqTitle.trim(),
       status: "open",
     });
     if (error) {
       onNotice(`Workforce dispatch failed: ${error.message}`);
     } else {
-      await onLogAdminAction("partner_request.created", reqCity, `Requested ${reqCount} ${reqSkill} Saha(s) in ${reqCity}`);
+      await onLogAdminAction("partner_request.created", code, `Requested ${reqCount} ${reqSkill} Saha(s) in ${reqCity}`);
       setReqTitle("");
       await onRefresh();
-      onNotice("Workforce requirement broadcast to verified Partner organisations.");
+      onNotice(`Workforce requirement ${code} broadcast to verified Partner organisations.`);
     }
     setBusyId(null);
   };
@@ -1043,10 +1048,10 @@ export function PartnersAndDemandModule({
                       <p className="text-[#5B6864]">{orgMap.get(sub.organisation_id) || "Partner Org"} • {sub.city || "South India"}</p>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <AdminStatusBadge status={sub.status || "pending"} />
-                      {sub.status !== "approved" && (
+                      <AdminStatusBadge status={sub.review_status || sub.status || "pending"} />
+                      {(sub.review_status || sub.status) !== "selected" && (
                         <>
-                          <button type="button" onClick={() => reviewPartnerSubmission(sub.id, "approved")} className="rounded-full bg-[#1F4E46] text-white px-2.5 py-1 text-[11px] font-semibold">
+                          <button type="button" onClick={() => reviewPartnerSubmission(sub.id, "selected")} className="rounded-full bg-[#1F4E46] text-white px-2.5 py-1 text-[11px] font-semibold">
                             Approve
                           </button>
                           <button type="button" onClick={() => reviewPartnerSubmission(sub.id, "rejected")} className="rounded-full border border-red-200 text-red-700 px-2.5 py-1 text-[11px] font-semibold">
@@ -1128,7 +1133,7 @@ export function PartnersAndDemandModule({
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5B6864]">Active Dispatches ({partnerRequests.length})</p>
                 {partnerRequests.slice(0, 4).map((pr) => (
                   <div key={pr.id} className="rounded-xl bg-[#FAF7F2] p-2.5 text-[11px] flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-[#1F2B28]">{pr.title} ({pr.city})</span>
+                    <span className="truncate font-medium text-[#1F2B28]">{pr.request_code || pr.description || pr.title} ({pr.city})</span>
                     <AdminStatusBadge status={pr.status} />
                   </div>
                 ))}

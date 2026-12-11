@@ -166,6 +166,7 @@ export function AdminDashboardPage() {
   const [supportTickets, setSupportTickets] = useState<any[]>([]);
   const [feedbackRows, setFeedbackRows] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
+  const [profiles, setProfiles] = useState<any[]>([]);
   const [userRoles, setUserRoles] = useState<any[]>([]);
   const [systemSettings, setSystemSettings] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -200,6 +201,7 @@ export function AdminDashboardPage() {
       tktRes,
       fbRes,
       srvRes,
+      profRes,
       urRes,
       sysRes,
       aRes,
@@ -228,10 +230,11 @@ export function AdminDashboardPage() {
       supabase.from("escalations").select("*").order("created_at", { ascending: false }),
       supabase.from("support_tickets").select("*").order("created_at", { ascending: false }),
       supabase.from("feedback").select("*").order("created_at", { ascending: false }),
-      supabase.from("services").select("*").order("service_name", { ascending: true }),
-      supabase.from("user_roles").select("*, profiles(full_name, email, phone)").order("created_at", { ascending: false }),
+      supabase.from("services").select("*").order("title"),
+      supabase.from("profiles").select("*").order("created_at", { ascending: false }).limit(300),
+      supabase.from("user_roles").select("*").limit(400),
       supabase.from("system_settings").select("*"),
-      supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(100),
+      supabase.from("audit_logs").select("*").order("timestamp", { ascending: false }).limit(100),
     ]);
 
     setBookings(bRes.data || []);
@@ -259,6 +262,7 @@ export function AdminDashboardPage() {
     setSupportTickets(tktRes.data || []);
     setFeedbackRows(fbRes.data || []);
     setServices(srvRes.data || []);
+    setProfiles(profRes.data || []);
     setUserRoles(urRes.data || []);
     setSystemSettings(sysRes.data || []);
     setAuditLogs(aRes.data || []);
@@ -276,26 +280,44 @@ export function AdminDashboardPage() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      if (!session) {
+      const user = session?.user;
+      if (!user) {
         navigate("/login", { replace: true });
         return;
       }
-      const { data: roleRow } = await supabase
-        .from("user_roles")
-        .select("role, is_active")
-        .eq("user_id", session.user.id)
-        .maybeSingle();
 
-      if (!roleRow || roleRow.is_active === false || !isAuthorizedAdminRole(roleRow.role)) {
+      let resolvedRole = String(user.app_metadata?.role || "");
+
+      // Fallback check via profiles + user_roles (using profile_id + role_name) if app_metadata.role isn't populated
+      if (!isAuthorizedAdminRole(resolvedRole)) {
+        const { data: prof } = await supabase
+          .from("profiles")
+          .select("id, account_status")
+          .eq("auth_user_id", user.id)
+          .maybeSingle();
+
+        if (prof?.id && prof.account_status !== "suspended") {
+          const { data: roles } = await supabase
+            .from("user_roles")
+            .select("role_name")
+            .eq("profile_id", prof.id);
+          const matched = (roles || []).find((r: any) => isAuthorizedAdminRole(r.role_name));
+          if (matched?.role_name) {
+            resolvedRole = matched.role_name;
+          }
+        }
+      }
+
+      if (!isAuthorizedAdminRole(resolvedRole)) {
         await supabase.auth.signOut();
         navigate("/login", { replace: true });
         return;
       }
 
       if (!active) return;
-      setAdminUid(session.user.id);
-      setAdminEmail(session.user.email || "");
-      setRole(roleRow.role);
+      setAdminUid(user.id);
+      setAdminEmail(user.email || "");
+      setRole(resolvedRole);
       await loadAll(false);
       if (active) setLoading(false);
     };
@@ -308,16 +330,19 @@ export function AdminDashboardPage() {
   const logAdminAction = useCallback(
     async (action: string, targetId: string, description: string) => {
       if (!supabase) return;
-      await supabase.from("audit_logs").insert({
-        log_id: `LOG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-        actor_id: adminUid || "admin",
-        actor_role: role,
-        action,
-        target_id: targetId,
-        description,
-      });
+      try {
+        await supabase.from("audit_logs").insert({
+          log_id: `LOG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+          actor_role: role || "admin",
+          action,
+          target_id: targetId,
+          description,
+        });
+      } catch {
+        // non-blocking audit log insert
+      }
     },
-    [adminUid, role]
+    [role]
   );
 
   const availableCities = useMemo(() => {
@@ -664,6 +689,7 @@ export function AdminDashboardPage() {
         return (
           <AdministrationModule
             role={role}
+            profiles={profiles}
             userRoles={userRoles}
             services={services}
             systemSettings={systemSettings}

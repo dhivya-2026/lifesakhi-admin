@@ -538,6 +538,7 @@ export function QualityAndSafetyModule({
 
 export function AdministrationModule({
   role,
+  profiles,
   userRoles,
   services,
   systemSettings,
@@ -547,6 +548,7 @@ export function AdministrationModule({
   onNotice,
 }: {
   role: string;
+  profiles: any[];
   userRoles: any[];
   services: any[];
   systemSettings: any[];
@@ -558,9 +560,20 @@ export function AdministrationModule({
   const [subTab, setSubTab] = useState<"users" | "services" | "policies" | "audit">("users");
   const [auditSearch, setAuditSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [confirmUser, setConfirmUser] = useState<{ id: string; nextActive: boolean; name: string } | null>(null);
+  const [confirmUser, setConfirmUser] = useState<{ profileId: string; nextActive: boolean; name: string } | null>(null);
 
   const canManage = canManageUsersAndConfig(role);
+
+  const rolesByProfile = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const ur of userRoles) {
+      if (!ur.profile_id) continue;
+      const list = m.get(ur.profile_id) || [];
+      if (ur.role_name) list.push(ur.role_name);
+      m.set(ur.profile_id, list);
+    }
+    return m;
+  }, [userRoles]);
 
   const existingThresholds = useMemo(() => {
     const found = systemSettings.find((s) => s.key === "bi_alert_thresholds");
@@ -571,32 +584,38 @@ export function AdministrationModule({
   const [minRatingThreshold, setMinRatingThreshold] = useState<number>(existingThresholds.min_rating_threshold ?? 4.0);
   const [maxCancelPct, setMaxCancelPct] = useState<number>(existingThresholds.max_cancellation_pct ?? 20);
 
-  const updateUserRole = async (rowId: string, nextRole: string) => {
+  const assignUserRole = async (profileId: string, nextRole: string) => {
     if (!supabase) return;
     if (!canManage) {
       onNotice("Only Super Admin can change user RBAC roles.");
       return;
     }
-    setBusyId(rowId);
-    const { error } = await supabase.from("user_roles").update({ role: nextRole }).eq("id", rowId);
+    setBusyId(profileId);
+    const { error } = await supabase
+      .from("user_roles")
+      .upsert({ profile_id: profileId, role_name: nextRole }, { onConflict: "profile_id,role_name" });
     if (error) onNotice(error.message);
     else {
-      await onLogAdminAction("user.role_updated", rowId, `Updated user role to ${nextRole}`);
+      await onLogAdminAction("user.role_updated", profileId, `Granted role ${nextRole}`);
       await onRefresh();
-      onNotice(`User role updated to ${nextRole}.`);
+      onNotice(`Role "${nextRole}" granted.`);
     }
     setBusyId(null);
   };
 
-  const toggleUserActive = async (rowId: string, isActive: boolean) => {
+  const toggleUserActive = async (profileId: string, isActive: boolean) => {
     if (!supabase || !canManage) return;
-    setBusyId(rowId);
-    const { error } = await supabase.from("user_roles").update({ is_active: isActive }).eq("id", rowId);
+    setBusyId(profileId);
+    const nextStatus = isActive ? "active" : "suspended";
+    const { error } = await supabase
+      .from("profiles")
+      .update({ account_status: nextStatus, updated_at: new Date().toISOString() })
+      .eq("id", profileId);
     if (error) onNotice(error.message);
     else {
-      await onLogAdminAction("user.status_toggled", rowId, `Account active state set to ${isActive}`);
+      await onLogAdminAction("user.status_toggled", profileId, `Account status set to ${nextStatus}`);
       await onRefresh();
-      onNotice(`User account ${isActive ? "activated" : "suspended"}.`);
+      onNotice(`User account ${nextStatus}.`);
     }
     setBusyId(null);
     setConfirmUser(null);
@@ -608,13 +627,19 @@ export function AdministrationModule({
       onNotice("Only Super Admin can modify service catalogue status.");
       return;
     }
-    setBusyId(srv.id);
-    const { error } = await supabase.from("services").update({ is_active: !srv.is_active }).eq("id", srv.id);
+    const srvId = srv.service_id || srv.id;
+    const isCurrentlyActive = (srv.operational_status || (srv.is_active ? "active" : "paused")) === "active";
+    const nextStatus = isCurrentlyActive ? "paused" : "active";
+    setBusyId(srvId);
+    const { error } = await supabase
+      .from("services")
+      .update({ operational_status: nextStatus })
+      .eq("service_id", srvId);
     if (error) onNotice(error.message);
     else {
-      await onLogAdminAction("service.toggled", srv.id, `${srv.service_name} active set to ${!srv.is_active}`);
+      await onLogAdminAction("service.toggled", srvId, `${srv.title || srv.service_name} status set to ${nextStatus}`);
       await onRefresh();
-      onNotice(`${srv.service_name} updated.`);
+      onNotice(`${srv.title || srv.service_name} set to ${nextStatus}.`);
     }
     setBusyId(null);
   };
@@ -666,7 +691,7 @@ export function AdministrationModule({
         </div>
         <div className="flex flex-wrap gap-2">
           {[
-            { id: "users", label: `User Roles (${userRoles.length})` },
+            { id: "users", label: `User Accounts (${profiles.length})` },
             { id: "services", label: `Service Catalogue (${services.length})` },
             { id: "policies", label: "Policy Thresholds" },
             { id: "audit", label: `Audit Logs (${auditLogs.length})` },
@@ -696,78 +721,87 @@ export function AdministrationModule({
 
       {subTab === "users" && (
         <div className="card-soft p-5 space-y-3">
-          {userRoles.map((u) => (
-            <div key={u.id} className="rounded-2xl border border-[#E8E2D9] bg-[#FAF7F2] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div>
-                <p className="font-semibold text-sm text-[#1F2B28]">
-                  <UserCog className="size-3.5 inline mr-1.5 text-[#1F4E46]" />
-                  {u.profiles?.full_name || u.user_id}
-                </p>
-                <p className="text-[#5B6864]">{u.profiles?.email || "No email"} • {u.profiles?.phone || "No phone"}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  disabled={!canManage || busyId === u.id}
-                  value={u.role}
-                  onChange={(e) => updateUserRole(u.id, e.target.value)}
-                  className="rounded-full border border-[#D8CFC4] bg-white px-3 py-1.5 font-semibold"
-                >
-                  {[
-                    "super_admin",
-                    "operations_admin",
-                    "city_admin",
-                    "finance_admin",
-                    "verification_manager",
-                    "recruitment_manager",
-                    "support_agent",
-                    "customer",
-                    "saha",
-                    "partner",
-                  ].map((r) => (
-                    <option key={r} value={r}>{r}</option>
-                  ))}
-                </select>
-                <AdminStatusBadge status={u.is_active ? "active" : "suspended"} />
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmUser({ id: u.id, nextActive: !u.is_active, name: u.profiles?.full_name || u.user_id })}
-                    className="rounded-full border border-[#D8CFC4] bg-white px-3 py-1.5 font-semibold hover:border-[#1F4E46]"
+          {profiles.map((p) => {
+            const pRoles = rolesByProfile.get(p.id) || ["customer"];
+            const primaryRole = pRoles[0] || "customer";
+            const isActive = (p.account_status || "active") === "active";
+            return (
+              <div key={p.id} className="rounded-2xl border border-[#E8E2D9] bg-[#FAF7F2] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <p className="font-semibold text-sm text-[#1F2B28]">
+                    <UserCog className="size-3.5 inline mr-1.5 text-[#1F4E46]" />
+                    {p.full_name || p.email || p.id}
+                  </p>
+                  <p className="text-[#5B6864]">{p.email || "No email"} • {p.phone || "No phone"} • Roles: {pRoles.join(", ")}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    disabled={!canManage || busyId === p.id}
+                    value={primaryRole}
+                    onChange={(e) => assignUserRole(p.id, e.target.value)}
+                    className="rounded-full border border-[#D8CFC4] bg-white px-3 py-1.5 font-semibold"
                   >
-                    {u.is_active ? "Suspend" : "Activate"}
-                  </button>
-                )}
+                    {[
+                      "super_admin",
+                      "operations_admin",
+                      "city_admin",
+                      "finance_admin",
+                      "verification_manager",
+                      "recruitment_manager",
+                      "support_agent",
+                      "customer",
+                      "saha",
+                      "partner",
+                    ].map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                  <AdminStatusBadge status={isActive ? "active" : "suspended"} />
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmUser({ profileId: p.id, nextActive: !isActive, name: p.full_name || p.email || p.id })}
+                      className="rounded-full border border-[#D8CFC4] bg-white px-3 py-1.5 font-semibold hover:border-[#1F4E46]"
+                    >
+                      {isActive ? "Suspend" : "Activate"}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
       {subTab === "services" && (
         <div className="card-soft p-5 space-y-3">
-          {services.map((srv) => (
-            <div key={srv.id} className="rounded-2xl border border-[#E8E2D9] bg-[#FAF7F2] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-sm text-[#1F2B28]">{srv.service_name}</span>
-                  <AdminStatusBadge status={srv.is_active ? "active" : "suspended"} />
+          {services.map((srv) => {
+            const srvKey = srv.service_id || srv.id;
+            const opStatus = srv.operational_status || (srv.is_active ? "active" : "paused");
+            return (
+              <div key={srvKey} className="rounded-2xl border border-[#E8E2D9] bg-[#FAF7F2] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-sm text-[#1F2B28]">{srv.title || srv.service_name}</span>
+                    <AdminStatusBadge status={opStatus} />
+                  </div>
+                  <p className="text-[#5B6864] mt-0.5">
+                    Category: {srv.category} • Starting {formatInr(Number(srv.starting_price || srv.starting_price_inr || 0))} / {srv.pricing_unit || "shift"}
+                  </p>
                 </div>
-                <p className="text-[#5B6864] mt-0.5">
-                  Category: {srv.category} • Starting {formatInr(Number(srv.starting_price_inr || 0))} / {srv.pricing_unit || "shift"} • GST {srv.gst_rate ?? 0}%
-                </p>
+                {canManage && (
+                  <button
+                    type="button"
+                    disabled={busyId === srvKey}
+                    onClick={() => toggleServiceActive(srv)}
+                    className="rounded-full border border-[#1F4E46]/30 bg-white text-[#1F4E46] px-3.5 py-1.5 font-semibold hover:bg-[#E8F1EE]"
+                  >
+                    {opStatus === "active" ? "Pause Service" : "Activate Service"}
+                  </button>
+                )}
               </div>
-              {canManage && (
-                <button
-                  type="button"
-                  disabled={busyId === srv.id}
-                  onClick={() => toggleServiceActive(srv)}
-                  className="rounded-full border border-[#1F4E46]/30 bg-white text-[#1F4E46] px-3.5 py-1.5 font-semibold hover:bg-[#E8F1EE]"
-                >
-                  {srv.is_active ? "Pause Service" : "Activate Service"}
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -820,7 +854,7 @@ export function AdministrationModule({
                   </div>
                   <div className="text-right text-[11px] text-[#5B6864]">
                     <p className="font-medium uppercase">{l.actor_role || "admin"}</p>
-                    <p>{l.created_at ? new Date(l.created_at).toLocaleString() : ""}</p>
+                    <p>{l.timestamp || l.created_at ? new Date(l.timestamp || l.created_at).toLocaleString() : ""}</p>
                   </div>
                 </div>
               ))}
@@ -837,7 +871,7 @@ export function AdministrationModule({
         busy={!!busyId}
         onCancel={() => setConfirmUser(null)}
         onConfirm={() => {
-          if (confirmUser) void toggleUserActive(confirmUser.id, confirmUser.nextActive);
+          if (confirmUser) void toggleUserActive(confirmUser.profileId, confirmUser.nextActive);
         }}
       />
     </div>

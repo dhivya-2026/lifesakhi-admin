@@ -510,12 +510,12 @@ export function ReportsAndExportModule({
   const rows = useMemo(() => {
     if (dataset === "bookings") {
       return bookings.map((b) => ({
-        Reference: b.booking_reference,
-        Service: b.service_name || b.service_category,
+        Reference: b.booking_reference || b.booking_id,
+        Service: b.service_category || b.service_name,
         City: b.city,
         Status: b.booking_status,
         Start_Date: b.start_date,
-        Est_INR: b.total_estimated_inr || b.base_price_inr || 0,
+        Est_INR: b.total_amount_inr || b.total_estimated_inr || b.pricing_summary?.total || 0,
       }));
     }
     if (dataset === "customers") {
@@ -703,7 +703,7 @@ export function ReportsAndExportModule({
           exportHistory.slice(0, 10).map((e) => (
             <div key={e.log_id} className="rounded-xl bg-[#FAF7F2] border border-[#E8E2D9] px-3.5 py-2.5 text-xs flex justify-between gap-2">
               <span><strong>{e.target_id}</strong> — {e.description}</span>
-              <span className="text-[#5B6864]">{e.created_at ? new Date(e.created_at).toLocaleString() : ""}</span>
+              <span className="text-[#5B6864]">{e.timestamp || e.created_at ? new Date(e.timestamp || e.created_at).toLocaleString() : ""}</span>
             </div>
           ))
         )}
