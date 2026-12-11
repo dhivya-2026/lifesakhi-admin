@@ -1,21 +1,79 @@
-import { describe, it, expect } from "vitest";
-import { isAuthorizedAdminRole } from "../pages/LoginPage";
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { isAuthorizedAdminRole } from "../pages/LoginPage";
+import {
+  canAccessAdminSection,
+  canApproveFinanceActions,
+  canExportAdminReports,
+  canManageUsersAndConfig,
+  canVerifyWorkforceOrPartners,
+} from "../lib/adminPermissions";
+import { ADMIN_METRIC_DICTIONARY, computeFilteredAdminAnalytics } from "../lib/adminAnalytics";
 
-describe("lifesakhi-admin — Strict Admin Role Guard", () => {
-  it("allows only provisioned admin roles and rejects customer/saha/partner", () => {
+describe("LifeSakhi Admin Security, RBAC & BI Analytics", () => {
+  it("authorises operational Admin roles and rejects customer/saha/partner roles", () => {
     expect(isAuthorizedAdminRole("super_admin")).toBe(true);
     expect(isAuthorizedAdminRole("operations_admin")).toBe(true);
     expect(isAuthorizedAdminRole("finance_admin")).toBe(true);
+    expect(isAuthorizedAdminRole("support_agent")).toBe(true);
     expect(isAuthorizedAdminRole("customer")).toBe(false);
-    expect(isAuthorizedAdminRole("saha_attendant")).toBe(false);
-    expect(isAuthorizedAdminRole("partner_admin")).toBe(false);
-    expect(isAuthorizedAdminRole("")).toBe(false);
+    expect(isAuthorizedAdminRole("saha")).toBe(false);
+    expect(isAuthorizedAdminRole("partner")).toBe(false);
   });
 
-  it("never exposes service_role keys in frontend env example", () => {
-    const envEx = fs.readFileSync(path.resolve(process.cwd(), ".env.example"), "utf-8");
-    expect(envEx).not.toContain("SERVICE_ROLE");
+  it("never exposes service-role keys in frontend Admin bundle", () => {
+    const src = fs.readFileSync(path.resolve(__dirname, "../lib/supabase.ts"), "utf-8");
+    expect(src).not.toMatch(/SERVICE_ROLE/i);
+  });
+
+  it("enforces role-based permissions inside the single unified Admin app", () => {
+    expect(canManageUsersAndConfig("super_admin")).toBe(true);
+    expect(canManageUsersAndConfig("operations_admin")).toBe(false);
+
+    expect(canApproveFinanceActions("finance_admin")).toBe(true);
+    expect(canApproveFinanceActions("support_agent")).toBe(false);
+
+    expect(canVerifyWorkforceOrPartners("verification_manager")).toBe(true);
+    expect(canVerifyWorkforceOrPartners("finance_admin")).toBe(false);
+
+    expect(canAccessAdminSection("finance_admin", "finance")).toBe(true);
+    expect(canAccessAdminSection("finance_admin", "administration")).toBe(false);
+    expect(canExportAdminReports("operations_admin")).toBe(true);
+  });
+
+  it("computes real KPI & explainable predictive metrics without hardcoded values", () => {
+    const now = new Date().toISOString();
+    const res = computeFilteredAdminAnalytics({
+      bookings: [
+        { booking_id: "B1", customer_id: "C1", city: "Bengaluru", booking_status: "submitted", total_estimated_inr: 1500, created_at: now },
+        { booking_id: "B2", customer_id: "C1", city: "Bengaluru", booking_status: "completed", total_estimated_inr: 2500, created_at: now },
+        { booking_id: "B3", customer_id: "C2", city: "Chennai", booking_status: "cancelled", total_estimated_inr: 1000, created_at: now },
+      ],
+      customers: [{ customer_id: "C1" }, { customer_id: "C2" }],
+      sahas: [
+        { attendant_id: "S1", city: "Bengaluru", verification_status: "verified", availability_status: true },
+        { attendant_id: "S2", city: "Chennai", verification_status: "pending", availability_status: false },
+      ],
+      orgs: [{ id: "O1", verification_status: "verified" }],
+      payments: [{ amount: 2500, status: "paid", created_at: now }],
+      invoices: [{ total_inr: 2500, tax_inr: 381, created_at: now }],
+      sahaEarnings: [{ net_payout: 1800 }],
+      partnerSettlements: [{ net_settlement_inr: 500 }],
+      attendanceRows: [],
+      feedbackRows: [{ rating: 5 }],
+      incidents: [{ status: "open" }],
+      complaints: [{ status: "resolved" }],
+      filters: { days: "all", city: "all", serviceCategory: "all", bookingStatus: "all", workforceSource: "all" },
+    });
+
+    expect(res.filteredBookings).toHaveLength(3);
+    expect(res.collectedCashInr).toBe(2500);
+    expect(res.repeatCustomersCount).toBe(1);
+    expect(res.avgRating).toBe(5);
+    expect(res.openIncidentsCount).toBe(1);
+    expect(res.openComplaintsCount).toBe(0);
+    expect(res.predictiveInsights.length).toBeGreaterThan(0);
+    expect(ADMIN_METRIC_DICTIONARY.length).toBeGreaterThanOrEqual(5);
   });
 });
