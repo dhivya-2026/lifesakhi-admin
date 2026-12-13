@@ -38,9 +38,10 @@ describe("LifeSakhi Admin Security, RBAC & BI Analytics", () => {
     expect(canVerifyWorkforceOrPartners("finance_admin")).toBe(false);
 
     expect(canAccessAdminSection("finance_admin", "finance")).toBe(true);
-    expect(canAccessAdminSection("finance_admin", "vouchers_campaigns")).toBe(true);
+    expect(canAccessAdminSection("finance_admin", "vouchers")).toBe(true);
     expect(canAccessAdminSection("finance_admin", "administration")).toBe(false);
-    expect(canAccessAdminSection("support_agent", "engagement_analytics")).toBe(true);
+    expect(canAccessAdminSection("support_agent", "feedback_centre")).toBe(true);
+    expect(canAccessAdminSection("support_agent", "vouchers")).toBe(false);
     expect(canExportAdminReports("operations_admin")).toBe(true);
   });
 

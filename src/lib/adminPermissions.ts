@@ -5,14 +5,15 @@ export type AdminNavId =
   | "allocation"
   | "live_services"
   | "customers"
+  | "feedback_centre"
+  | "vouchers"
+  | "engagement"
   | "workforce"
   | "attendance"
   | "partners"
   | "demand_supply"
   | "finance"
   | "quality_safety"
-  | "vouchers_campaigns"
-  | "engagement_analytics"
   | "analytics_bi"
   | "reports"
   | "administration";
@@ -21,13 +22,13 @@ export function canAccessAdminSection(role: string, section: AdminNavId): boolea
   const r = (role || "").toLowerCase();
   if (r === "super_admin" || r === "operations_admin" || r === "city_admin") return true;
   if (r === "finance_admin") {
-    return ["overview", "bookings", "finance", "vouchers_campaigns", "engagement_analytics", "analytics_bi", "reports"].includes(section);
+    return ["overview", "bookings", "finance", "vouchers", "engagement", "analytics_bi", "reports"].includes(section);
   }
   if (r === "verification_manager" || r === "recruitment_manager") {
-    return ["overview", "action_centre", "workforce", "attendance", "partners", "analytics_bi"].includes(section);
+    return ["overview", "action_centre", "workforce", "attendance", "partners", "feedback_centre", "analytics_bi"].includes(section);
   }
   if (r === "support_agent") {
-    return ["overview", "action_centre", "bookings", "customers", "quality_safety", "engagement_analytics"].includes(section);
+    return ["overview", "action_centre", "bookings", "customers", "feedback_centre", "quality_safety"].includes(section);
   }
   return ["overview"].includes(section);
 }

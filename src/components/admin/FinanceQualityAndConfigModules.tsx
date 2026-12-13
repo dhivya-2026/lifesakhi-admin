@@ -628,8 +628,8 @@ export function AdministrationModule({
       return;
     }
     const srvId = srv.service_id || srv.id;
-    const isCurrentlyActive = (srv.operational_status || (srv.is_active ? "active" : "paused")) === "active";
-    const nextStatus = isCurrentlyActive ? "paused" : "active";
+    const isCurrentlyActive = (srv.operational_status || (srv.is_active ? "operational" : "paused")) === "operational";
+    const nextStatus = isCurrentlyActive ? "paused" : "operational";
     setBusyId(srvId);
     const { error } = await supabase
       .from("services")
