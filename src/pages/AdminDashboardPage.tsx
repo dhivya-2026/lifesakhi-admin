@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Activity,
+  Award,
   BarChart3,
   Bell,
   Building2,
@@ -25,6 +26,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  TicketPercent,
   TrendingUp,
   UserCheck,
   Users,
@@ -51,6 +53,7 @@ import {
   AnalyticsBiSuiteModule,
   ReportsAndExportModule,
 } from "../components/admin/AnalyticsAndReportsModule";
+import { EngagementAndCampaignsModule } from "../components/admin/EngagementAndCampaignsModule";
 
 interface NavGroup {
   groupLabel: string;
@@ -95,7 +98,9 @@ const NAV_GROUPS: NavGroup[] = [
     groupLabel: "Finance & Safety",
     items: [
       { id: "finance", label: "Finance & Settlements", icon: CreditCard },
+      { id: "vouchers_campaigns", label: "Vouchers & Campaigns", icon: TicketPercent },
       { id: "quality_safety", label: "Quality & Safety", icon: ShieldAlert },
+      { id: "engagement_analytics", label: "Feedback & Engagement BI", icon: Award },
     ],
   },
   {
@@ -170,6 +175,15 @@ export function AdminDashboardPage() {
   const [userRoles, setUserRoles] = useState<any[]>([]);
   const [systemSettings, setSystemSettings] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [campaigns, setCampaigns] = useState<any[]>([]);
+  const [vouchers, setVouchers] = useState<any[]>([]);
+  const [customerVouchers, setCustomerVouchers] = useState<any[]>([]);
+  const [voucherRedemptions, setVoucherRedemptions] = useState<any[]>([]);
+  const [rewardRules, setRewardRules] = useState<any[]>([]);
+  const [rewardWallets, setRewardWallets] = useState<any[]>([]);
+  const [customerReferrals, setCustomerReferrals] = useState<any[]>([]);
+  const [referralPrograms, setReferralPrograms] = useState<any[]>([]);
+  const [customerFeedback, setCustomerFeedback] = useState<any[]>([]);
 
   const loadAll = useCallback(async (isManual = false) => {
     if (!supabase) return;
@@ -205,6 +219,15 @@ export function AdminDashboardPage() {
       urRes,
       sysRes,
       aRes,
+      cmpRes,
+      vchRes,
+      cvRes,
+      vrRes,
+      rrRes,
+      rwRes,
+      refRes,
+      rpRes,
+      cfRes,
     ] = await Promise.all([
       supabase.from("bookings").select("*").order("created_at", { ascending: false }),
       supabase.from("customers").select("*").order("created_at", { ascending: false }),
@@ -235,6 +258,15 @@ export function AdminDashboardPage() {
       supabase.from("user_roles").select("*").limit(400),
       supabase.from("system_settings").select("*"),
       supabase.from("audit_logs").select("*").order("timestamp", { ascending: false }).limit(100),
+      supabase.from("voucher_campaigns").select("*").order("created_at", { ascending: false }),
+      supabase.from("vouchers").select("*").order("created_at", { ascending: false }),
+      supabase.from("customer_vouchers").select("*").order("assigned_at", { ascending: false }),
+      supabase.from("voucher_redemptions").select("*").order("created_at", { ascending: false }),
+      supabase.from("reward_rules").select("*"),
+      supabase.from("customer_reward_wallets").select("*"),
+      supabase.from("customer_referrals").select("*").order("created_at", { ascending: false }),
+      supabase.from("referral_programs").select("*"),
+      supabase.from("customer_feedback").select("*").order("created_at", { ascending: false }),
     ]);
 
     setBookings(bRes.data || []);
@@ -266,6 +298,15 @@ export function AdminDashboardPage() {
     setUserRoles(urRes.data || []);
     setSystemSettings(sysRes.data || []);
     setAuditLogs(aRes.data || []);
+    setCampaigns(cmpRes.data || []);
+    setVouchers(vchRes.data || []);
+    setCustomerVouchers(cvRes.data || []);
+    setVoucherRedemptions(vrRes.data || []);
+    setRewardRules(rrRes.data || []);
+    setRewardWallets(rwRes.data || []);
+    setCustomerReferrals(refRes.data || []);
+    setReferralPrograms(rpRes.data || []);
+    setCustomerFeedback(cfRes.data || []);
 
     if (isManual) setRefreshing(false);
   }, []);
@@ -633,6 +674,52 @@ export function AdminDashboardPage() {
             partnerSettlements={partnerSettlements}
             sahas={sahas}
             orgs={orgs}
+            onRefresh={() => loadAll(false)}
+            onNotice={setNotice}
+          />
+        );
+      case "vouchers_campaigns":
+        return (
+          <EngagementAndCampaignsModule
+            initialSubTab="vouchers"
+            role={role}
+            campaigns={campaigns}
+            vouchers={vouchers}
+            customerVouchers={customerVouchers}
+            redemptions={voucherRedemptions}
+            rewardRules={rewardRules}
+            rewardWallets={rewardWallets}
+            referrals={customerReferrals}
+            referralPrograms={referralPrograms}
+            customerFeedback={customerFeedback}
+            complaints={complaints}
+            sahas={sahas}
+            customers={customers}
+            bookings={bookings}
+            onLogAdminAction={logAdminAction}
+            onRefresh={() => loadAll(false)}
+            onNotice={setNotice}
+          />
+        );
+      case "engagement_analytics":
+        return (
+          <EngagementAndCampaignsModule
+            initialSubTab="feedback"
+            role={role}
+            campaigns={campaigns}
+            vouchers={vouchers}
+            customerVouchers={customerVouchers}
+            redemptions={voucherRedemptions}
+            rewardRules={rewardRules}
+            rewardWallets={rewardWallets}
+            referrals={customerReferrals}
+            referralPrograms={referralPrograms}
+            customerFeedback={customerFeedback}
+            complaints={complaints}
+            sahas={sahas}
+            customers={customers}
+            bookings={bookings}
+            onLogAdminAction={logAdminAction}
             onRefresh={() => loadAll(false)}
             onNotice={setNotice}
           />
