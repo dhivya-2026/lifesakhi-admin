@@ -5,6 +5,7 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 
 export const ADMIN_APP_CONFIG = {
   websiteUrl: import.meta.env.VITE_WEBSITE_URL || "https://apna-care.vercel.app",
+  supabaseUrl,
   isConfigured: Boolean(supabaseUrl && supabaseAnonKey),
 };
 

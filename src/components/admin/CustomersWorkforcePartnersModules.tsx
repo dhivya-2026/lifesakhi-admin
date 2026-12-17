@@ -71,16 +71,17 @@ export function CustomersCrmModule({
   const customerStatsMap = useMemo(() => {
     const map = new Map<string, { bookings: number; active: number; spend: number }>();
     for (const b of bookings) {
-      if (!b.customer_id) continue;
-      const cur = map.get(b.customer_id) || { bookings: 0, active: 0, spend: 0 };
+      const cid = b.customer_id || b.user_id;
+      if (!cid) continue;
+      const cur = map.get(cid) || { bookings: 0, active: 0, spend: 0 };
       cur.bookings += 1;
       if (["submitted", "confirmed", "assigned", "saha_accepted", "in_progress"].includes(b.booking_status)) {
         cur.active += 1;
       }
       if (!["cancelled", "rejected"].includes(b.booking_status)) {
-        cur.spend += Number(b.total_estimated_inr || b.base_price_inr || 0);
+        cur.spend += Number(b.total_amount_inr || b.total_estimated_inr || b.base_price_inr || 0);
       }
-      map.set(b.customer_id, cur);
+      map.set(cid, cur);
     }
     return map;
   }, [bookings]);
@@ -99,9 +100,9 @@ export function CustomersCrmModule({
   const customer360Data = useMemo(() => {
     if (!selectedCustomer) return null;
     const cid = selectedCustomer.customer_id;
-    const cBookings = bookings.filter((b) => b.customer_id === cid);
+    const cBookings = bookings.filter((b) => (b.customer_id || b.user_id) === cid);
     const cBookingIds = new Set(cBookings.map((b) => b.booking_id));
-    const cBeneficiaries = familyMembers.filter((m) => m.customer_id === cid);
+    const cBeneficiaries = familyMembers.filter((m) => (m.customer_id || m.user_id) === cid);
     const cPayments = payments.filter((p) => cBookingIds.has(p.booking_id));
     const cFeedback = feedbackRows.filter((f) => f.customer_id === cid || cBookingIds.has(f.booking_id));
     const cComplaints = complaints.filter((c) => cBookingIds.has(c.booking_id));
@@ -198,7 +199,7 @@ export function CustomersCrmModule({
                   <tbody className="divide-y divide-[#F0ECE4]">
                     {filteredCustomers.map((c) => {
                       const st = customerStatsMap.get(c.customer_id) || { bookings: 0, active: 0, spend: 0 };
-                      const famCount = familyMembers.filter((m) => m.customer_id === c.customer_id).length;
+                      const famCount = familyMembers.filter((m) => (m.customer_id || m.user_id) === c.customer_id).length;
                       return (
                         <tr key={c.customer_id} className="hover:bg-[#FAF7F2]/60">
                           <td className="py-3 px-4">

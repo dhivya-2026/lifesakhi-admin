@@ -12,6 +12,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  FileCheck2,
   FileSpreadsheet,
   Filter,
   Gift,
@@ -59,6 +60,7 @@ import {
   AdminRewardsReferralsEngagementModule,
   AdminVouchersCampaignsModule,
 } from "../components/admin/EngagementCommandModules";
+import { AdminCustomerKycModule } from "../components/admin/AdminCustomerKycModule";
 
 interface NavGroup {
   groupLabel: string;
@@ -85,6 +87,7 @@ const NAV_GROUPS: NavGroup[] = [
     groupLabel: "Customers & Engagement",
     items: [
       { id: "customers", label: "CRM & Customer 360°", icon: Users },
+      { id: "customer_kyc", label: "Customer KYC", icon: FileCheck2 },
       { id: "feedback_centre", label: "Feedback Management", icon: MessageSquareHeart },
       { id: "vouchers", label: "Voucher Campaigns", icon: Ticket },
       { id: "engagement", label: "Rewards, Referrals & Insights", icon: Gift },
@@ -192,6 +195,12 @@ export function AdminDashboardPage() {
   const [referralPrograms, setReferralPrograms] = useState<any[]>([]);
   const [customerReferrals, setCustomerReferrals] = useState<any[]>([]);
   const [membershipPlans, setMembershipPlans] = useState<any[]>([]);
+  const [kycProfiles, setKycProfiles] = useState<any[]>([]);
+  const [kycDocuments, setKycDocuments] = useState<any[]>([]);
+  const [kycDocTypes, setKycDocTypes] = useState<any[]>([]);
+  const [kycReviews, setKycReviews] = useState<any[]>([]);
+  const [kycConsents, setKycConsents] = useState<any[]>([]);
+  const [kycAuditLogs, setKycAuditLogs] = useState<any[]>([]);
 
   const loadAll = useCallback(async (isManual = false) => {
     if (!supabase) return;
@@ -315,6 +324,26 @@ export function AdminDashboardPage() {
     setReferralPrograms(rpRes.data || []);
     setCustomerReferrals(crefRes.data || []);
     setMembershipPlans(mpRes.data || []);
+
+    // Load Customer KYC datasets safely (if Migration 012 is applied; non-blocking otherwise)
+    try {
+      const [kpRes, kdRes, kdtRes, krvRes, kcnRes, kalRes] = await Promise.all([
+        supabase.from("customer_kyc_profiles").select("*").order("updated_at", { ascending: false }),
+        supabase.from("customer_kyc_documents").select("*").order("created_at", { ascending: false }),
+        supabase.from("kyc_document_types").select("*").order("display_order"),
+        supabase.from("kyc_verification_reviews").select("*").order("reviewed_at", { ascending: false }),
+        supabase.from("kyc_consent_records").select("*").order("consent_timestamp", { ascending: false }),
+        supabase.from("kyc_audit_logs").select("*").order("created_at", { ascending: false }).limit(200),
+      ]);
+      setKycProfiles(kpRes.data || []);
+      setKycDocuments(kdRes.data || []);
+      setKycDocTypes(kdtRes.data || []);
+      setKycReviews(krvRes.data || []);
+      setKycConsents(kcnRes.data || []);
+      setKycAuditLogs(kalRes.data || []);
+    } catch {
+      // ignore if Migration 012 is not applied yet
+    }
 
     if (isManual) setRefreshing(false);
   }, []);
@@ -604,6 +633,24 @@ export function AdminDashboardPage() {
             feedbackRows={feedbackRows}
             complaints={complaints}
             bookingLeads={bookingLeads}
+            onLogAdminAction={logAdminAction}
+            onRefresh={() => loadAll(false)}
+            onNotice={setNotice}
+          />
+        );
+      case "customer_kyc":
+        return (
+          <AdminCustomerKycModule
+            role={role}
+            customers={customers}
+            kycProfiles={kycProfiles}
+            kycDocuments={kycDocuments}
+            kycDocTypes={kycDocTypes}
+            kycReviews={kycReviews}
+            kycConsents={kycConsents}
+            kycAuditLogs={kycAuditLogs}
+            profiles={profiles}
+            systemSettings={systemSettings}
             onLogAdminAction={logAdminAction}
             onRefresh={() => loadAll(false)}
             onNotice={setNotice}

@@ -22,6 +22,11 @@ const STATUS_MAP: Record<string, { label: string; classes: string }> = {
   cancelled: { label: "Cancelled", classes: "bg-red-50 text-red-700 border-red-200" },
   critical: { label: "Critical", classes: "bg-red-100 text-red-900 border-red-300" },
   high: { label: "High", classes: "bg-amber-100 text-amber-900 border-amber-300" },
+  not_started: { label: "Not Started", classes: "bg-stone-100 text-stone-700 border-stone-200" },
+  pending_review: { label: "Pending Review", classes: "bg-amber-50 text-amber-800 border-amber-200" },
+  action_required: { label: "Action Required", classes: "bg-amber-100 text-amber-900 border-amber-300" },
+  expired: { label: "Expired", classes: "bg-orange-50 text-orange-800 border-orange-200" },
+  replaced: { label: "Replaced", classes: "bg-stone-100 text-stone-600 border-stone-200" },
 };
 
 export function AdminStatusBadge({ status }: { status?: string | null }) {

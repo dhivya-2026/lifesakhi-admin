@@ -5,6 +5,7 @@ export type AdminNavId =
   | "allocation"
   | "live_services"
   | "customers"
+  | "customer_kyc"
   | "feedback_centre"
   | "vouchers"
   | "engagement"
@@ -24,7 +25,19 @@ export function canAccessAdminSection(role: string, section: AdminNavId): boolea
   if (r === "finance_admin") {
     return ["overview", "bookings", "finance", "vouchers", "engagement", "analytics_bi", "reports"].includes(section);
   }
-  if (r === "verification_manager" || r === "recruitment_manager") {
+  if (r === "verification_manager") {
+    return [
+      "overview",
+      "action_centre",
+      "customer_kyc",
+      "workforce",
+      "attendance",
+      "partners",
+      "feedback_centre",
+      "analytics_bi",
+    ].includes(section);
+  }
+  if (r === "recruitment_manager") {
     return ["overview", "action_centre", "workforce", "attendance", "partners", "feedback_centre", "analytics_bi"].includes(section);
   }
   if (r === "support_agent") {
@@ -45,6 +58,11 @@ export function canApproveFinanceActions(role: string): boolean {
 export function canVerifyWorkforceOrPartners(role: string): boolean {
   const r = (role || "").toLowerCase();
   return ["super_admin", "operations_admin", "verification_manager", "recruitment_manager", "city_admin"].includes(r);
+}
+
+export function canReviewCustomerKyc(role: string): boolean {
+  const r = (role || "").toLowerCase();
+  return ["super_admin", "operations_admin", "verification_manager", "city_admin"].includes(r);
 }
 
 export function canExportAdminReports(role: string): boolean {

@@ -7,6 +7,7 @@ import {
   canApproveFinanceActions,
   canExportAdminReports,
   canManageUsersAndConfig,
+  canReviewCustomerKyc,
   canVerifyWorkforceOrPartners,
 } from "../lib/adminPermissions";
 import { ADMIN_METRIC_DICTIONARY, computeFilteredAdminAnalytics } from "../lib/adminAnalytics";
@@ -43,6 +44,15 @@ describe("LifeSakhi Admin Security, RBAC & BI Analytics", () => {
     expect(canAccessAdminSection("support_agent", "feedback_centre")).toBe(true);
     expect(canAccessAdminSection("support_agent", "vouchers")).toBe(false);
     expect(canExportAdminReports("operations_admin")).toBe(true);
+
+    // Customer KYC RBAC guard: verification_manager/operations/super_admin allowed; finance_admin & support_agent restricted
+    expect(canReviewCustomerKyc("verification_manager")).toBe(true);
+    expect(canReviewCustomerKyc("operations_admin")).toBe(true);
+    expect(canReviewCustomerKyc("super_admin")).toBe(true);
+    expect(canReviewCustomerKyc("finance_admin")).toBe(false);
+    expect(canAccessAdminSection("finance_admin", "customer_kyc")).toBe(false);
+    expect(canAccessAdminSection("support_agent", "customer_kyc")).toBe(false);
+    expect(canAccessAdminSection("verification_manager", "customer_kyc")).toBe(true);
   });
 
   it("computes real KPI & explainable predictive metrics without hardcoded values", () => {
