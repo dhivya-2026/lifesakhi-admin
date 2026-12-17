@@ -24,6 +24,7 @@ function formatInr(val: number) {
 export function FinanceModule({
   role,
   analytics,
+  marketplace,
   payments,
   invoices,
   sahaEarnings,
@@ -35,6 +36,7 @@ export function FinanceModule({
 }: {
   role: string;
   analytics: any;
+  marketplace?: any;
   payments: any[];
   invoices: any[];
   sahaEarnings: any[];
@@ -150,6 +152,36 @@ export function FinanceModule({
           <p className="text-[11px] text-red-700 mt-1">{analytics.failedPaymentsCount} failed payment attempt(s)</p>
         </div>
       </div>
+
+      {marketplace && (
+        <div className="card-soft p-5 grid sm:grid-cols-3 gap-4 border-[#1F4E46]/25 bg-[#FAF7F2] text-xs">
+          <div>
+            <p className="text-[#5B6864] font-semibold">Recognized Platform Contribution Margin</p>
+            <p className="font-display text-2xl font-bold text-[#1F4E46] mt-1">
+              {formatInr(marketplace.business.recognizedRevenueInr)}
+            </p>
+            <p className="text-[11px] text-[#5B6864]">
+              Collected Cash minus Refunds, Saha Payouts &amp; Partner Settlements (strictly separated from GBV).
+            </p>
+          </div>
+          <div>
+            <p className="text-[#5B6864] font-semibold">Promotional Discounts &amp; Rewards Applied</p>
+            <p className="font-display text-2xl font-bold text-[#C46A4E] mt-1">
+              {formatInr(marketplace.business.discountsInr)}
+            </p>
+            <p className="text-[11px] text-[#5B6864]">Voucher + Reward wallet credits applied pre-GST.</p>
+          </div>
+          <div>
+            <p className="text-[#5B6864] font-semibold">Estimated CLV per Active Customer</p>
+            <p className="font-display text-2xl font-bold text-[#1F2B28] mt-1">
+              {marketplace.business.clvSufficient && marketplace.business.clvInr !== null
+                ? formatInr(marketplace.business.clvInr)
+                : "Data Insufficient (<5 MAC)"}
+            </p>
+            <p className="text-[11px] text-[#5B6864]">Reported only when sample threshold &ge; 5 active customers.</p>
+          </div>
+        </div>
+      )}
 
       {subTab === "payments" && (
         <div className="card-soft p-5 space-y-3">

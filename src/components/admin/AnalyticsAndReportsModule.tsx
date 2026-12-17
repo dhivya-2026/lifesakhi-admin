@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { ADMIN_METRIC_DICTIONARY, type GlobalBiFilters } from "../../lib/adminAnalytics";
+import { EXTENDED_METRIC_DICTIONARY } from "../../lib/marketplaceMetrics";
 import { canExportAdminReports } from "../../lib/adminPermissions";
 import { AdminEmptyState, AdminStatusBadge } from "./AdminUi";
 
@@ -453,7 +454,7 @@ export function AnalyticsBiSuiteModule({
               </button>
             </div>
             <div className="space-y-3">
-              {ADMIN_METRIC_DICTIONARY.map((m) => (
+              {EXTENDED_METRIC_DICTIONARY.map((m) => (
                 <div key={m.id} className="rounded-2xl border border-[#E8E2D9] bg-[#FAF7F2] p-4 text-xs space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-sm text-[#1F2B28]">{m.name}</span>

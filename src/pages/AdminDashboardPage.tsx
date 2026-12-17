@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Compass,
   CreditCard,
   Eye,
   EyeOff,
@@ -28,6 +29,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Ticket,
   TrendingUp,
   UserCheck,
@@ -38,6 +40,7 @@ import { ADMIN_APP_CONFIG, supabase } from "../lib/supabase";
 import { isAuthorizedAdminRole } from "./LoginPage";
 import { canAccessAdminSection, type AdminNavId } from "../lib/adminPermissions";
 import { computeFilteredAdminAnalytics, type GlobalBiFilters } from "../lib/adminAnalytics";
+import { computeMarketplaceIntelligence } from "../lib/marketplaceMetrics";
 import { AdminDashboardSkeleton, AdminStatusBadge } from "../components/admin/AdminUi";
 import { ExecutiveOverviewModule } from "../components/admin/ExecutiveOverviewModule";
 import { OperationsAndBookingsModule } from "../components/admin/OperationsAndBookingsModule";
@@ -61,6 +64,9 @@ import {
   AdminVouchersCampaignsModule,
 } from "../components/admin/EngagementCommandModules";
 import { AdminCustomerKycModule } from "../components/admin/AdminCustomerKycModule";
+import { MarketplaceIntelligenceModule } from "../components/admin/MarketplaceIntelligenceModule";
+import { MatchingAndWorkforceIntelligence } from "../components/admin/MatchingAndWorkforceIntelligence";
+import { DecisionEngineModule } from "../components/admin/DecisionEngineModule";
 
 interface NavGroup {
   groupLabel: string;
@@ -73,13 +79,25 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "overview", label: "Executive Overview", icon: LayoutDashboard },
       { id: "action_centre", label: "Action Centre", icon: ListChecks },
+      { id: "decision_engine", label: "Predictive Decision Engine", icon: Sparkles },
     ],
   },
   {
-    groupLabel: "Operations",
+    groupLabel: "Marketplace Intelligence",
+    items: [
+      { id: "marketplace_demand", label: "Demand & Time-Series", icon: TrendingUp },
+      { id: "marketplace_supply", label: "Supply & Eligibility", icon: Users },
+      { id: "marketplace_forecast", label: "Demand vs Supply Forecast", icon: BarChart3 },
+      { id: "marketplace_geo", label: "Geospatial Hub Map", icon: Compass },
+      { id: "marketplace_anomalies", label: "Anomaly Detection", icon: ShieldAlert },
+    ],
+  },
+  {
+    groupLabel: "Operations & Matching",
     items: [
       { id: "bookings", label: "All Bookings", icon: CalendarClock },
       { id: "allocation", label: "Booking Allocation", icon: UserCheck },
+      { id: "matching_intel", label: "Match & Fairness BI", icon: Sparkles },
       { id: "live_services", label: "Live Services", icon: Activity },
     ],
   },
@@ -201,6 +219,10 @@ export function AdminDashboardPage() {
   const [kycReviews, setKycReviews] = useState<any[]>([]);
   const [kycConsents, setKycConsents] = useState<any[]>([]);
   const [kycAuditLogs, setKycAuditLogs] = useState<any[]>([]);
+  const [bookingAssignments, setBookingAssignments] = useState<any[]>([]);
+  const [partnerCapacity, setPartnerCapacity] = useState<any[]>([]);
+  const [persistedAnomalies, setPersistedAnomalies] = useState<any[]>([]);
+  const [decisionRecs, setDecisionRecs] = useState<any[]>([]);
 
   const loadAll = useCallback(async (isManual = false) => {
     if (!supabase) return;
@@ -325,15 +347,19 @@ export function AdminDashboardPage() {
     setCustomerReferrals(crefRes.data || []);
     setMembershipPlans(mpRes.data || []);
 
-    // Load Customer KYC datasets safely (if Migration 012 is applied; non-blocking otherwise)
+    // Load Customer KYC & Marketplace Intelligence datasets safely (non-blocking if Migrations 012/013 are pending rollout)
     try {
-      const [kpRes, kdRes, kdtRes, krvRes, kcnRes, kalRes] = await Promise.all([
+      const [kpRes, kdRes, kdtRes, krvRes, kcnRes, kalRes, baRes, pcRes, anRes, drRes] = await Promise.all([
         supabase.from("customer_kyc_profiles").select("*").order("updated_at", { ascending: false }),
         supabase.from("customer_kyc_documents").select("*").order("created_at", { ascending: false }),
         supabase.from("kyc_document_types").select("*").order("display_order"),
         supabase.from("kyc_verification_reviews").select("*").order("reviewed_at", { ascending: false }),
         supabase.from("kyc_consent_records").select("*").order("consent_timestamp", { ascending: false }),
         supabase.from("kyc_audit_logs").select("*").order("created_at", { ascending: false }).limit(200),
+        supabase.from("booking_assignments").select("*").order("assigned_at", { ascending: false }).limit(400),
+        supabase.from("partner_capacity_offers").select("*").order("available_date", { ascending: false }).limit(200),
+        supabase.from("marketplace_anomalies").select("*").order("detected_at", { ascending: false }).limit(100),
+        supabase.from("decision_recommendations").select("*").order("created_at", { ascending: false }).limit(100),
       ]);
       setKycProfiles(kpRes.data || []);
       setKycDocuments(kdRes.data || []);
@@ -341,8 +367,12 @@ export function AdminDashboardPage() {
       setKycReviews(krvRes.data || []);
       setKycConsents(kcnRes.data || []);
       setKycAuditLogs(kalRes.data || []);
+      setBookingAssignments(baRes.data || []);
+      setPartnerCapacity(pcRes.data || []);
+      setPersistedAnomalies(anRes.data || []);
+      setDecisionRecs(drRes.data || []);
     } catch {
-      // ignore if Migration 012 is not applied yet
+      // ignore if Migration 012/013 is pending
     }
 
     if (isManual) setRefreshing(false);
@@ -464,6 +494,47 @@ export function AdminDashboardPage() {
     ]
   );
 
+  const marketplace = useMemo(
+    () =>
+      computeMarketplaceIntelligence({
+        bookings,
+        customers,
+        sahas,
+        orgs,
+        assignments: bookingAssignments,
+        attendanceRows,
+        payments,
+        sahaEarnings,
+        partnerSettlements,
+        feedbackRows,
+        incidents,
+        complaints,
+        filters,
+      }),
+    [
+      bookings,
+      customers,
+      sahas,
+      orgs,
+      bookingAssignments,
+      attendanceRows,
+      payments,
+      sahaEarnings,
+      partnerSettlements,
+      feedbackRows,
+      incidents,
+      complaints,
+      filters,
+    ]
+  );
+
+  const availableServices = useMemo(() => {
+    const s = new Set<string>();
+    bookings.forEach((b) => b.service_category && s.add(b.service_category));
+    services.forEach((x) => x.title && s.add(x.title));
+    return Array.from(s).sort();
+  }, [bookings, services]);
+
   // Action count badge for top bar
   const urgentActionCount = useMemo(() => {
     const unallocated = bookings.filter((b) =>
@@ -552,6 +623,7 @@ export function AdminDashboardPage() {
             adminEmail={adminEmail}
             role={role}
             analytics={analytics}
+            marketplace={marketplace}
             filters={filters}
             bookings={bookings}
             sahas={sahas}
@@ -573,6 +645,7 @@ export function AdminDashboardPage() {
             adminEmail={adminEmail}
             role={role}
             analytics={analytics}
+            marketplace={marketplace}
             filters={filters}
             bookings={bookings}
             sahas={sahas}
@@ -585,6 +658,63 @@ export function AdminDashboardPage() {
             auditLogs={auditLogs}
             socialImpact={socialImpact}
             onNavigate={handleNav}
+          />
+        );
+      case "marketplace_demand":
+      case "marketplace_supply":
+      case "marketplace_forecast":
+      case "marketplace_geo":
+      case "marketplace_anomalies":
+        return (
+          <MarketplaceIntelligenceModule
+            key={activeNav}
+            initialMode={
+              activeNav === "marketplace_supply"
+                ? "supply"
+                : activeNav === "marketplace_forecast"
+                  ? "forecasting"
+                  : activeNav === "marketplace_geo"
+                    ? "geo"
+                    : activeNav === "marketplace_anomalies"
+                      ? "anomalies"
+                      : "demand"
+            }
+            marketplace={marketplace}
+            filters={filters}
+            bookings={bookings}
+            sahas={sahas}
+            sahaSkills={sahaSkills}
+            orgs={orgs}
+            assignments={bookingAssignments}
+            attendanceRows={attendanceRows}
+            incidents={incidents}
+            complaints={complaints}
+            partnerCapacity={partnerCapacity}
+            persistedAnomalies={persistedAnomalies}
+            onLogAdminAction={logAdminAction}
+            onRefresh={() => loadAll(false)}
+            onNotice={setNotice}
+          />
+        );
+      case "matching_intel":
+        return (
+          <MatchingAndWorkforceIntelligence
+            marketplace={marketplace}
+            onNavigate={handleNav}
+          />
+        );
+      case "decision_engine":
+        return (
+          <DecisionEngineModule
+            marketplace={marketplace}
+            bookings={bookings}
+            sahas={sahas}
+            sahaSkills={sahaSkills}
+            partnerCapacity={partnerCapacity}
+            persistedRecommendations={decisionRecs}
+            onLogAdminAction={logAdminAction}
+            onRefresh={() => loadAll(false)}
+            onNotice={setNotice}
           />
         );
       case "bookings":
@@ -766,6 +896,7 @@ export function AdminDashboardPage() {
           <FinanceModule
             role={role}
             analytics={analytics}
+            marketplace={marketplace}
             payments={payments}
             invoices={invoices}
             sahaEarnings={sahaEarnings}
@@ -1081,6 +1212,16 @@ export function AdminDashboardPage() {
               <option value="all">Direct & Partner Workforce</option>
               <option value="direct">Direct Sahas Only</option>
               <option value="partner">Partner-Linked Sahas</option>
+            </select>
+            <select
+              value={filters.serviceCategory}
+              onChange={(e) => setFilters((f) => ({ ...f, serviceCategory: e.target.value }))}
+              className="rounded-full border border-[#D8CFC4] bg-white px-3 py-1 font-medium"
+            >
+              <option value="all">All Service Categories</option>
+              {availableServices.map((sv) => (
+                <option key={sv} value={sv}>{sv}</option>
+              ))}
             </select>
           </div>
         </header>

@@ -21,6 +21,7 @@ export function ExecutiveOverviewModule({
   adminEmail,
   role,
   analytics,
+  marketplace,
   filters,
   bookings,
   sahas,
@@ -38,6 +39,7 @@ export function ExecutiveOverviewModule({
   adminEmail: string;
   role: string;
   analytics: any;
+  marketplace?: any;
   filters: GlobalBiFilters;
   bookings: any[];
   sahas: any[];
@@ -322,6 +324,71 @@ export function ExecutiveOverviewModule({
           <span className="text-[10px] text-[#5B6864]">{openIncidents.length} open safety/SOS</span>
         </button>
       </section>
+
+      {/* Uber-Adapted Care Marketplace KPIs */}
+      {marketplace && (
+        <section aria-label="Marketplace intelligence pulse" className="card-soft p-5 space-y-3 text-xs bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-base font-semibold text-[#1F2B28]">
+                Marketplace Liquidity &amp; Unit Economics Pulse
+              </h2>
+              <p className="text-[11px] text-[#5B6864]">
+                Uber-adapted human-care marketplace health: Active cohort liquidity, conflict-free eligible supply, and separated platform contribution margin.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => onNavigate("marketplace_forecast")} className="rounded-full border border-[#1F4E46]/30 px-3 py-1 font-semibold text-[#1F4E46] hover:bg-[#E8F1EE]">
+                Forecast &amp; Gaps &rarr;
+              </button>
+              <button type="button" onClick={() => onNavigate("decision_engine")} className="rounded-full bg-[#1F4E46] text-white px-3 py-1 font-semibold">
+                Decision Engine &rarr;
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+            <div className="rounded-xl bg-[#FAF7F2] p-3">
+              <span className="text-[11px] text-[#5B6864]">Active Customers (MAC)</span>
+              <p className="font-display text-xl font-bold text-[#1F2B28] mt-0.5">{marketplace.business.mac}</p>
+              <span className="text-[10px] text-[#5B6864]">
+                {marketplace.business.bookingsPerActiveCustomer !== null ? `${marketplace.business.bookingsPerActiveCustomer} req/MAC` : "—"}
+              </span>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] p-3">
+              <span className="text-[11px] text-[#5B6864]">Active Sahas (MAS)</span>
+              <p className="font-display text-xl font-bold text-[#1F4E46] mt-0.5">{marketplace.business.mas}</p>
+              <span className="text-[10px] text-[#5B6864]">{marketplace.supply.eligibleAvailableSahas} free eligible</span>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] p-3">
+              <span className="text-[11px] text-[#5B6864]">Active Partners (MAP)</span>
+              <p className="font-display text-xl font-bold text-[#1F2B28] mt-0.5">{marketplace.business.map}</p>
+              <span className="text-[10px] text-[#5B6864]">{marketplace.supply.partnerSuppliedSahas} partner Sahas</span>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] p-3">
+              <span className="text-[11px] text-[#5B6864]">First-Match Success</span>
+              <p className="font-display text-xl font-bold text-[#1F4E46] mt-0.5">
+                {marketplace.matching.firstMatchSuccessPct !== null ? `${marketplace.matching.firstMatchSuccessPct}%` : "Insufficient"}
+              </p>
+              <span className="text-[10px] text-[#5B6864]">Acceptance: {marketplace.matching.acceptanceRatePct ?? "N/A"}%</span>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] p-3">
+              <span className="text-[11px] text-[#5B6864]">Recognized Margin</span>
+              <p className="font-display text-xl font-bold text-[#1F2B28] mt-0.5">
+                ₹{Math.round(marketplace.business.recognizedRevenueInr).toLocaleString("en-IN")}
+              </p>
+              <span className="text-[10px] text-[#5B6864]">
+                {marketplace.business.contributionMarginPct !== null ? `${marketplace.business.contributionMarginPct}% of cash` : "Separated from GBV"}
+              </span>
+            </div>
+            <div className="rounded-xl bg-[#FAF7F2] p-3">
+              <span className="text-[11px] text-[#5B6864]">Continuity Risks</span>
+              <p className="font-display text-xl font-bold text-[#C46A4E] mt-0.5">{marketplace.continuityRisks.length}</p>
+              <span className="text-[10px] text-[#5B6864]">Care quality: {marketplace.quality.careContinuityPct ?? 100}%</span>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Priority Queue + Operations & Social Impact Snapshots */}
       <div className="grid lg:grid-cols-12 gap-6 text-xs">

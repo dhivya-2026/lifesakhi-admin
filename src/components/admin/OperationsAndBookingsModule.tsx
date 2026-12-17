@@ -283,7 +283,11 @@ export function OperationsAndBookingsModule({
                           <span className="px-2.5 py-0.5 rounded-full bg-red-100 text-red-800 text-[10px] font-bold">Excluded</span>
                         )}
                       </div>
-                      <p className="text-[#5B6864]">{c.city} · {c.qualifications || "Caregiver"}</p>
+                      <p className="text-[#5B6864]">
+                        {c.city} · {c.qualifications || "Caregiver"}
+                        {typeof c.estimated_travel_minutes === "number" ? ` · ~${c.estimated_travel_minutes}m transit` : ""}
+                        {typeof c.recent_7d_hours === "number" ? ` · ${c.recent_7d_hours}h in 7d` : ""}
+                      </p>
                       {c.is_eligible ? (
                         <div className="space-y-2">
                           <p className="text-[11px] text-[#1F4E46]">{c.explanation}</p>

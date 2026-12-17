@@ -1,6 +1,13 @@
 export type AdminNavId =
   | "overview"
   | "action_centre"
+  | "marketplace_demand"
+  | "marketplace_supply"
+  | "marketplace_forecast"
+  | "marketplace_geo"
+  | "marketplace_anomalies"
+  | "matching_intel"
+  | "decision_engine"
   | "bookings"
   | "allocation"
   | "live_services"
@@ -29,6 +36,7 @@ export function canAccessAdminSection(role: string, section: AdminNavId): boolea
     return [
       "overview",
       "action_centre",
+      "marketplace_supply",
       "customer_kyc",
       "workforce",
       "attendance",
@@ -38,7 +46,7 @@ export function canAccessAdminSection(role: string, section: AdminNavId): boolea
     ].includes(section);
   }
   if (r === "recruitment_manager") {
-    return ["overview", "action_centre", "workforce", "attendance", "partners", "feedback_centre", "analytics_bi"].includes(section);
+    return ["overview", "action_centre", "marketplace_supply", "workforce", "attendance", "partners", "feedback_centre", "analytics_bi"].includes(section);
   }
   if (r === "support_agent") {
     return ["overview", "action_centre", "bookings", "customers", "feedback_centre", "quality_safety"].includes(section);

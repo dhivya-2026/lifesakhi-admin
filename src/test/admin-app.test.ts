@@ -11,6 +11,13 @@ import {
   canVerifyWorkforceOrPartners,
 } from "../lib/adminPermissions";
 import { ADMIN_METRIC_DICTIONARY, computeFilteredAdminAnalytics } from "../lib/adminAnalytics";
+import { computeMarketplaceIntelligence, EXTENDED_METRIC_DICTIONARY } from "../lib/marketplaceMetrics";
+import {
+  buildTimeSeriesBuckets,
+  computeSupplyDemandGapBySkillCity,
+  detectOperationalAnomalies,
+  forecastDemandSeries,
+} from "../lib/timeSeriesForecast";
 
 describe("LifeSakhi Admin Security, RBAC & BI Analytics", () => {
   it("authorises operational Admin roles and rejects customer/saha/partner roles", () => {
@@ -88,5 +95,79 @@ describe("LifeSakhi Admin Security, RBAC & BI Analytics", () => {
     expect(res.openComplaintsCount).toBe(0);
     expect(res.predictiveInsights.length).toBeGreaterThan(0);
     expect(ADMIN_METRIC_DICTIONARY.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it("computes Uber-adapted marketplace KPIs, time-series forecasting with MAE/WAPE, and skill-partitioned supply gaps cleanly", () => {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const bookings = Array.from({ length: 10 }, (_, idx) => ({
+      booking_id: `BK-${idx + 1}`,
+      user_id: `CUS-${(idx % 3) + 1}`,
+      city: idx % 2 === 0 ? "Chennai" : "Bengaluru",
+      service_category: idx < 4 ? "Nursing Services" : "Elderly Care",
+      service_type: idx < 4 ? "nursing-services" : "elderly-care",
+      clinical_review_required: idx < 4,
+      booking_status: idx < 6 && idx !== 0 && idx !== 2 ? "completed" : "submitted",
+      assigned_attendant_id: idx < 6 && idx !== 0 && idx !== 2 ? "SAHA-1" : null,
+      total_amount_inr: 2000,
+      created_at: new Date(now - (10 - idx) * dayMs).toISOString(),
+    }));
+    const sahas = [
+      { attendant_id: "SAHA-1", city: "Bengaluru", qualifications: "Caregiver", verification_status: "verified", account_status: "active", availability_status: "available" },
+      { attendant_id: "SAHA-2", city: "Chennai", qualifications: "Caregiver", verification_status: "pending", account_status: "active", availability_status: "available" },
+    ];
+    const filters = { days: "all" as const, city: "all", serviceCategory: "all", bookingStatus: "all", workforceSource: "all" as const };
+
+    const mkt = computeMarketplaceIntelligence({
+      bookings,
+      customers: [{ customer_id: "CUS-1" }, { customer_id: "CUS-2" }, { customer_id: "CUS-3" }],
+      sahas,
+      orgs: [{ id: "ORG-1", name: "Chennai Care NGO", city: "Chennai", verification_status: "verified" }],
+      assignments: [{ booking_id: "BK-1", attendant_id: "SAHA-1", assignment_status: "accepted" }],
+      attendanceRows: [{ attendant_id: "SAHA-1", check_in_time: new Date(now - dayMs).toISOString(), working_hours: 8 }],
+      payments: [{ status: "captured", amount: 12000, created_at: new Date(now - dayMs).toISOString() }],
+      sahaEarnings: [{ net_payout: 7000, created_at: new Date(now - dayMs).toISOString() }],
+      partnerSettlements: [{ net_settlement_inr: 1000, created_at: new Date(now - dayMs).toISOString() }],
+      feedbackRows: [{ rating: 5 }],
+      incidents: [],
+      complaints: [],
+      filters,
+    });
+
+    // Strict separation: registered != verified != eligible; GBV separated from Recognized Margin
+    expect(mkt.business.mac).toBe(3);
+    expect(mkt.supply.registeredSahas).toBe(2);
+    expect(mkt.supply.verifiedSahas).toBe(1);
+    expect(mkt.business.gbvInr).toBe(20000);
+    expect(mkt.business.recognizedRevenueInr).toBe(4000);
+    expect(mkt.business.clvSufficient).toBe(false);
+    expect(EXTENDED_METRIC_DICTIONARY.length).toBeGreaterThanOrEqual(10);
+
+    // Time-series & Forecast Backtesting + Sparse 90d protection
+    const buckets = buildTimeSeriesBuckets({ bookings, attendanceRows: [], filters, granularity: "daily" });
+    expect(buckets.length).toBeGreaterThanOrEqual(7);
+    const fc7 = forecastDemandSeries(buckets, "7d");
+    expect(fc7.dataSufficiency).not.toBe("insufficient");
+    expect(fc7.points).toHaveLength(7);
+    expect(fc7.mae).not.toBeNull();
+
+    const fc90Sparse = forecastDemandSeries(buckets, "90d");
+    expect(fc90Sparse.dataSufficiency).toBe("insufficient");
+
+    // Non-nurse Saha must NEVER be counted as clinical nursing supply
+    const gaps = computeSupplyDemandGapBySkillCity({ bookings, sahas, sahaSkills: [], horizonDays: 7 });
+    const chennaiNursing = gaps.find((g) => g.city === "Chennai" && g.skillGroup === "Clinical Nursing (GNM/B.Sc)")!;
+    expect(chennaiNursing.eligibleSahasCount).toBe(0);
+    expect(chennaiNursing.status).toBe("Critical Shortage");
+
+    const anomalies = detectOperationalAnomalies({
+      buckets,
+      bookings,
+      assignments: [],
+      incidents: [],
+      complaints: [],
+      supplyGaps: gaps,
+    });
+    expect(anomalies.some((a) => a.city === "Chennai" && a.severity === "critical")).toBe(true);
   });
 });
